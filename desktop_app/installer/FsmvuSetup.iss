@@ -1,6 +1,6 @@
 ; FSMVU Ogrenci Isleri Mevzuat ve Prosedur Asistani — Single Self-Contained Windows 10/11 Setup
 #ifndef MyAppVersion
-  #define MyAppVersion "2.1.0"
+  #define MyAppVersion "1.0.0"
 #endif
 #define MyAppName "FSMVÜ Mevzuat Asistanı"
 #define MyAppFullName "FSMVÜ Öğrenci İşleri Mevzuat ve Prosedür Asistanı"

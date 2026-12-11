@@ -132,7 +132,7 @@ internal static class Program
             Assert(!string.IsNullOrWhiteSpace(browserName), $"Browser app-mode ready: {browserName}");
 
             // Verify GitHub Auto-Updater SemVer logic
-            Assert(UpdateService.IsNewerVersion("2.2.0", "2.1.0") && !UpdateService.IsNewerVersion("2.1.0", "2.1.0"),
+            Assert(UpdateService.IsNewerVersion("1.1.0", "1.0.0") && !UpdateService.IsNewerVersion("1.0.0", "1.0.0"),
                 $"GitHub Auto-Updater SemVer check passed (current=v{UpdateService.GetCurrentVersion()})");
         }
         catch (Exception ex)

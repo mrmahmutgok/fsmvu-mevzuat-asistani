@@ -36,7 +36,7 @@ public sealed class UpdateService
     public static string GetCurrentVersion()
     {
         var v = Assembly.GetExecutingAssembly().GetName().Version;
-        return v is null ? "2.1.0" : $"{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}";
+        return v is null ? "1.0.0" : $"{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}";
     }
 
     public static bool IsNewerVersion(string remoteVer, string currentVer)

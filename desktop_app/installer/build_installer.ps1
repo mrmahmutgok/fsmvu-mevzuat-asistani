@@ -1,8 +1,8 @@
 ﻿[CmdletBinding()]
 param(
-    [string]$Version = "2.1.0",
+    [string]$Version = "1.0.0",
     [string]$GithubRepo = "mrmahmutgok/fsmvu-mevzuat-asistani",
-    [string]$ReleaseNotes = "GitHub otomatik güncelleme, canlı duyuru tarayıcısı, @fsm.edu.tr E-Posta Merkezi, canlı kota çubuğu ve KVKK görsel sansür özellikleri.",
+    [string]$ReleaseNotes = "İlk kararlı sürüm (v1.0.0): 50 resmî FSMVÜ mevzuat belgesi, 20+ otomatik canlı duyuru, 2026-2027 Akademik Takvim, @fsm.edu.tr E-Posta Merkezi, ekran görüntüsü KVKK sansürlü sohbet, çift yönlü KVKK maskeleme, çift hesaplı NotebookLM ve GitHub otomatik güncelleme.",
     [switch]$SkipSourcePreindex
 )
 

@@ -10,9 +10,9 @@
     <RootNamespace>FsmvuMevzuatAsistani</RootNamespace>
     <ApplicationIcon>Assets\fsmvu.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <Version>2.1.0</Version>
-    <AssemblyVersion>2.1.0.0</AssemblyVersion>
-    <FileVersion>2.1.0.0</FileVersion>
+    <Version>1.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
     <Product>FSMVÜ Öğrenci İşleri Mevzuat ve Prosedür Asistanı</Product>
     <Company>Fatih Sultan Mehmet Vakıf Üniversitesi - Öğrenci İşleri Direktörlüğü</Company>
     <Description>0 TL ek masraflı, çevrimdışı ve bulut destekli FSMVÜ resmî mevzuat, canlı duyuru, kurumsal e-posta ve 2026-2027 akademik takvim masaüstü yapay zekâ asistanı.</Description>

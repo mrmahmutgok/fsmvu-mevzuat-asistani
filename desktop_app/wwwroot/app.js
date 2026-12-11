@@ -231,8 +231,8 @@
     document.getElementById("setAutoSyncAnn").checked = cfg.autoSyncAnnouncements !== false;
     document.getElementById("setAutoCheckUpdates").checked = cfg.autoCheckUpdates !== false;
     document.getElementById("setGithubRepo").value = cfg.githubRepo || "mrmahmutgok/fsmvu-mevzuat-asistani";
-    document.getElementById("sidebarVersion").textContent = `v${data.appVersion || "2.1.0"} · KVKK Korumalı`;
-    document.getElementById("updateCheckStatusText").textContent = `Mevcut sürüm: v${data.appVersion || "2.1.0"}`;
+    document.getElementById("sidebarVersion").textContent = `v${data.appVersion || "1.0.0"} · KVKK Korumalı`;
+    document.getElementById("updateCheckStatusText").textContent = `Mevcut sürüm: v${data.appVersion || "1.0.0"}`;
     document.getElementById("setMinimizeToTray").checked = cfg.minimizeToTrayOnClose !== false;
     document.getElementById("setApiKeyInput").value = "";
     document.getElementById("setApiKeyStatus").textContent = cfg.hasApiKey
