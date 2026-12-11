@@ -8,6 +8,18 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+function Invoke-NativeQuiet {
+    param([string]$File, [string[]]$ArgList)
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $File @ArgList 2>&1 | Out-Null
+        return $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prev
+    }
+}
+
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RootDir = Split-Path -Parent (Split-Path -Parent $ScriptDir)
 
@@ -23,8 +35,7 @@ if (-not $GhExe) {
 }
 
 # Check GitHub authentication
-& $GhExe auth status 2>&1 | Out-Null
-if ($LASTEXITCODE -ne 0) {
+if ((Invoke-NativeQuiet -File $GhExe -ArgList @('auth', 'status')) -ne 0) {
     Write-Host "`nGitHub hesabiniz henuz bagli degil. Tarayici uzerinden giris baslatiliyor..." -ForegroundColor Yellow
     & $GhExe auth login --hostname github.com --git-protocol https --web
     if ($LASTEXITCODE -ne 0) { throw "GitHub oturum acma iptal edildi veya basarisiz oldu." }
@@ -78,33 +89,41 @@ try {
     }
 
     # Create public repo if it does not exist yet
-    & $GhExe repo view $FullRepo 2>&1 | Out-Null
-    if ($LASTEXITCODE -ne 0) {
+    if ((Invoke-NativeQuiet -File $GhExe -ArgList @('repo', 'view', $FullRepo)) -ne 0) {
         Write-Host "GitHub deposu olusturuluyor (Public): $FullRepo ..." -ForegroundColor Cyan
+        $prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
         & $GhExe repo create $RepoName --public --source=. --remote=origin --description "FSMVU Ogrenci Isleri Mevzuat, Prosedur, Canli Duyuru ve E-Posta Masustu Asistani (0 TL)" --push
+        $rc = $LASTEXITCODE; $ErrorActionPreference = $prevEap
+        if ($rc -ne 0) { throw "GitHub deposu olusturulamadi." }
     } else {
         $hasOrigin = (git remote) -contains 'origin'
         if (-not $hasOrigin) {
             git remote add origin "https://github.com/$FullRepo.git"
         }
+        $prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
         git push -u origin main
+        $rc = $LASTEXITCODE; $ErrorActionPreference = $prevEap
+        if ($rc -ne 0) { throw "git push basarisiz oldu." }
     }
 
-    # Delete existing tag/release if republishing same version
-    & $GhExe release view "v$Version" --repo $FullRepo 2>&1 | Out-Null
-    if ($LASTEXITCODE -eq 0) {
+    # Upload to existing release or create new release
+    if ((Invoke-NativeQuiet -File $GhExe -ArgList @('release', 'view', "v$Version", '--repo', $FullRepo)) -eq 0) {
         Write-Host "Mevcut v$Version surumu guncelleniyor..." -ForegroundColor Yellow
+        $prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
         & $GhExe release upload "v$Version" $SetupPath $ManifestPath --repo $FullRepo --clobber
+        $rc = $LASTEXITCODE; $ErrorActionPreference = $prevEap
+        if ($rc -ne 0) { throw "GitHub Release yuklemesi basarisiz oldu." }
     } else {
-        Write-Host "GitHub Release v$Version olusturuluyor ve Setup EXE yukleniyor..." -ForegroundColor Cyan
+        Write-Host "GitHub Release v$Version olusturuluyor ve Setup EXE yukleniyor (103 MB)..." -ForegroundColor Cyan
+        $prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
         & $GhExe release create "v$Version" $SetupPath $ManifestPath `
             --repo $FullRepo `
             --title "FSMVÜ Mevzuat Asistanı v$Version" `
             --notes $ReleaseNotes `
             --latest
+        $rc = $LASTEXITCODE; $ErrorActionPreference = $prevEap
+        if ($rc -ne 0) { throw "GitHub Release yayinlanamadi." }
     }
-
-    if ($LASTEXITCODE -ne 0) { throw "GitHub Release yayinlanamadi." }
 
     Write-Host "`n==================================================================" -ForegroundColor Green
     Write-Host " [TAMAMLANDI] v$Version GitHub'da yayinlandi!" -ForegroundColor Green
