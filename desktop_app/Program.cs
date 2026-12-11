@@ -74,13 +74,40 @@ internal static class Program
             var nb = new NotebookSessionService(settings);
 
             var officialDocs = kb.Documents.Where(d => !d.IsAnnouncement).ToList();
-            Assert(officialDocs.Count >= 50, $"Pre-indexed official documents loaded ({officialDocs.Count})");
-            Assert(kb.Chunks.Count >= 1000, $"Pre-indexed RAG chunks loaded ({kb.Chunks.Count})");
+            Assert(officialDocs.Count >= 65, $"Pre-indexed FSMVU + YOK/Law documents loaded ({officialDocs.Count})");
+            Assert(officialDocs.Any(d => d.Category.Contains("Kanunlar", StringComparison.OrdinalIgnoreCase)) &&
+                   officialDocs.Any(d => d.Category.Contains("YÖK", StringComparison.OrdinalIgnoreCase)),
+                "National higher-education laws & YOK upper legislation categories present");
+            Assert(kb.Chunks.Count >= 1400, $"Pre-indexed RAG chunks loaded ({kb.Chunks.Count})");
             Assert(kb.Faqs.Count >= 16, $"Official FAQs loaded ({kb.Faqs.Count})");
             Assert(kb.Calendar.Events.Count == 90, $"2026-2027 Calendar loaded ({kb.Calendar.Events.Count})");
             Assert(string.IsNullOrEmpty(kb.Calendar.KnownNotice) && !kb.Calendar.Events.Any(e => e.HasTypoWarning),
                 "Legacy 2026/2027 typo warnings cleanly removed");
-            Assert(announcements.Cache.Items.Count >= 10, $"Live FSMVU announcements seeded ({announcements.Cache.Items.Count})");
+            Assert(announcements.Cache.Items.Count >= 12, $"Live FSMVU/YOK announcements seeded ({announcements.Cache.Items.Count})");
+            Assert(announcements.Cache.Items.All(a => !string.IsNullOrWhiteSpace(a.HtmlContent)) &&
+                   !announcements.Cache.Items.Any(a => (a.Content ?? "").Contains("Bir Önceki Duyuruyu Oku", StringComparison.OrdinalIgnoreCase)),
+                "All seeded announcements have rich HtmlContent and zero nav clutter");
+
+            // Verify external upper-legislation retrieval (YOK Onlisans Diploma & 3071 Petition Law)
+            var extHits1 = kb.RetrieveTopChunks("Lisansı tamamlamayanlar ön lisans diploması alabilir mi?", 4, 2.0);
+            Assert(extHits1.Any(c => c.Category.Contains("YÖK", StringComparison.OrdinalIgnoreCase) || c.Title.Contains("Ön Lisans", StringComparison.OrdinalIgnoreCase)),
+                "External YOK regulation retrieved for undergraduate-to-associate diploma query");
+            var extHits2 = kb.RetrieveTopChunks("Öğrenci dilekçesine kaç gün içinde cevap verilmelidir 3071", 4, 2.0);
+            Assert(extHits2.Any(c => c.Category.Contains("Kanun", StringComparison.OrdinalIgnoreCase) || c.Title.Contains("3071", StringComparison.OrdinalIgnoreCase)),
+                "External Law (3071) retrieved for petition response deadline query");
+
+            // Verify EmailService cid: inline image resolution & non-truncation > 65,000 chars
+            var emailSvc = new EmailService(settings);
+            var testMime = new MimeKit.MimeMessage();
+            var testBuilder = new MimeKit.BodyBuilder();
+            var fakePng = new byte[] { 137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13 };
+            var linkedPart = testBuilder.LinkedResources.Add("sig.png", fakePng, new MimeKit.ContentType("image", "png"));
+            linkedPart.ContentId = "sigtest123@fsmvu";
+            testBuilder.HtmlBody = "<p>" + new string('A', 65000) + "</p><img src=\"cid:sigtest123@fsmvu\" />";
+            testMime.Body = testBuilder.ToMessageBody();
+            var resolvedHtml = await emailSvc.BuildRichPreviewHtmlAsync(testMime);
+            Assert(resolvedHtml.Contains("data:image/png;base64,", StringComparison.OrdinalIgnoreCase) && resolvedHtml.Length > 65000,
+                $"Email cid: signature image resolved cleanly without 60KB truncation (len={resolvedHtml.Length})");
 
             // Verify clean summaries (no raw markdown '#' or '**Resmî Kaynak URL**')
             var dirtySummaries = officialDocs.Where(d => d.Summary.StartsWith("#") || d.Summary.Contains("**Resmî")).ToList();

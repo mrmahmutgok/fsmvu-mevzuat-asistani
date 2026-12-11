@@ -14,9 +14,10 @@
     <AssemblyVersion>1.0.0.0</AssemblyVersion>
     <FileVersion>1.0.0.0</FileVersion>
     <Product>FSMVÜ Öğrenci İşleri Mevzuat ve Prosedür Asistanı</Product>
+    <Authors>Mahmut GÖK — FSMVÜ Öğrenci İşleri Direktörlüğü (Büro Görevlisi)</Authors>
     <Company>Fatih Sultan Mehmet Vakıf Üniversitesi - Öğrenci İşleri Direktörlüğü</Company>
-    <Description>0 TL ek masraflı, çevrimdışı ve bulut destekli FSMVÜ resmî mevzuat, canlı duyuru, kurumsal e-posta ve 2026-2027 akademik takvim masaüstü yapay zekâ asistanı.</Description>
-    <Copyright>FSMVÜ Öğrenci İşleri Direktörlüğü</Copyright>
+    <Description>0 TL ek masraflı, çevrimdışı ve bulut destekli FSMVÜ &amp; YÖK resmî mevzuat, canlı duyuru, kurumsal e-posta ve 2026-2027 akademik takvim masaüstü yapay zekâ asistanı. Dijitalleştirme &amp; Geliştirme: Mahmut GÖK.</Description>
+    <Copyright>FSMVÜ Öğrenci İşleri Direktörlüğü · Dijitalleştirme: Mahmut GÖK</Copyright>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
     <PublishSingleFile>false</PublishSingleFile>

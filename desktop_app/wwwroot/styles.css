@@ -474,3 +474,100 @@ html, body {
   .mail-split { grid-template-columns: 280px minmax(0, 1fr); }
   .nb-cards-grid, .import-grid, .kvkk-grid, .settings-grid { grid-template-columns: 1fr; }
 }
+
+/* ================================================================
+   NEW v1.0 ENHANCEMENTS: Rich Announcements, Privacy Shield, Live Mail, Author Credit
+   ================================================================ */
+.topbar-chat-controls { display: inline-flex; align-items: center; gap: 8px; }
+.chat-kvkk-btn { height: 42px; padding: 0 12px; }
+
+.sidebar-author-credit {
+  margin-top: 8px; padding: 7px 9px; border-radius: 9px;
+  background: rgba(255,255,255,0.06); border: 1px solid rgba(252,209,125,0.22);
+  text-align: left;
+}
+.author-line-main { font-size: 10.5px; color: rgba(255,255,255,0.92); line-height: 1.3; }
+.author-line-main strong { color: var(--fsm-gold); font-weight: 700; }
+.author-line-sub { font-size: 9.8px; color: rgba(255,255,255,0.65); margin-top: 2px; }
+
+.welcome-credit-line {
+  margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border);
+  font-size: 11.5px; color: var(--fsm-muted); text-align: right;
+}
+.welcome-credit-line strong { color: var(--fsm-teal-dk); }
+
+.institutional-credit-card {
+  background: linear-gradient(135deg, #FFFFFF 0%, #F0F8FA 100%);
+  border: 1px solid #C7E3EC;
+}
+.inst-credit-left { display: flex; align-items: center; gap: 15px; }
+.inst-credit-logo { width: 52px; height: 52px; border-radius: 50%; flex-shrink: 0; border: 2px solid #FFFFFF; box-shadow: 0 4px 12px rgba(0,101,128,0.16); }
+
+/* Rich HTML Announcement Viewer & Corporate Tables */
+.drawer-rich-html {
+  flex: 1; overflow-y: auto; padding: 22px 26px 34px;
+  font-size: 13.8px; line-height: 1.65; color: var(--fsm-text);
+}
+.drawer-rich-html p { margin: 0 0 11px; }
+.drawer-rich-html h1, .drawer-rich-html h2, .drawer-rich-html h3, .drawer-rich-html h4 {
+  color: var(--fsm-navy); font-family: var(--font-display); margin: 16px 0 8px;
+}
+.drawer-rich-html ul, .drawer-rich-html ol { margin: 6px 0 12px 20px; padding: 0; }
+.drawer-rich-html li { margin-bottom: 5px; }
+.drawer-rich-html img { max-width: 100%; height: auto; border-radius: 10px; margin: 10px 0; }
+.drawer-rich-html table {
+  width: 100%; border-collapse: collapse; margin: 14px 0 18px;
+  background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 10px; overflow: hidden;
+  font-size: 13px; box-shadow: 0 3px 10px rgba(0,0,0,0.03);
+}
+.drawer-rich-html tr:first-child td, .drawer-rich-html th {
+  background: var(--fsm-teal); color: #FFFFFF; font-weight: 700; text-align: left;
+}
+.drawer-rich-html tr:first-child td p, .drawer-rich-html th p { margin: 0; color: #FFFFFF; }
+.drawer-rich-html td, .drawer-rich-html th {
+  padding: 9px 12px; border: 1px solid #E2E8F0; vertical-align: middle;
+}
+.drawer-rich-html td p { margin: 0; }
+.drawer-rich-html tbody tr:hover td { background: #F0F8FA; }
+.drawer-rich-html tr:first-child:hover td { background: var(--fsm-teal); }
+.drawer-rich-html a { color: var(--fsm-teal); font-weight: 600; text-decoration: none; }
+.drawer-rich-html a:hover { text-decoration: underline; }
+.drawer-rich-html a.ann-file-link {
+  display: inline-flex; align-items: center; gap: 4px;
+  background: var(--fsm-teal-lt); color: var(--fsm-teal-dk); border: 1px solid #B7DCE6;
+  border-radius: 8px; padding: 3px 10px; font-size: 12px; font-weight: 700;
+  text-decoration: none; white-space: nowrap;
+}
+.drawer-rich-html a.ann-file-link:hover {
+  background: var(--fsm-teal); color: #FFFFFF; border-color: var(--fsm-teal); text-decoration: none;
+}
+
+/* Distinct Category Tags for Upper Legislation & Live Feeds */
+.doc-cat-tag.yok { background: #EEF2FF; color: #3730A3; }
+.doc-cat-tag.law { background: #FEF2F2; color: #B91C1C; }
+.doc-cat-tag.rg { background: #FEF3C7; color: #92400E; }
+
+/* Signature Live Preview */
+.sig-live-preview {
+  margin-top: 9px; padding: 10px; background: #FFFFFF; border: 1px dashed #B7DCE6; border-radius: 10px;
+}
+.sig-live-preview img, .sig-thumb-img {
+  max-width: 280px; max-height: 95px; object-fit: contain; border-radius: 6px; display: block; margin-top: 6px;
+}
+
+/* 1-Click Screen Privacy Shield (Blurs Sensitive Mail & KVKK Fields When Someone Approaches Desk) */
+body.privacy-shield-on #topPrivacyToggleBtn {
+  background: var(--fsm-red); color: #FFFFFF; border-color: var(--fsm-red);
+}
+body.privacy-shield-on .mail-list-pane .mail-sender,
+body.privacy-shield-on .mail-list-pane .mail-subj,
+body.privacy-shield-on .mail-list-pane .mail-prev,
+body.privacy-shield-on #mailConnStatusPill,
+body.privacy-shield-on .vault-input {
+  filter: blur(5px); transition: filter 0.16s ease;
+}
+body.privacy-shield-on .mail-list-pane .mail-item:hover .mail-sender,
+body.privacy-shield-on .mail-list-pane .mail-item:hover .mail-subj,
+body.privacy-shield-on .mail-list-pane .mail-item:hover .mail-prev {
+  filter: none;
+}

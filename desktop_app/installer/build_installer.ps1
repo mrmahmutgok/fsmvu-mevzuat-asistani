@@ -2,7 +2,7 @@
 param(
     [string]$Version = "1.0.0",
     [string]$GithubRepo = "mrmahmutgok/fsmvu-mevzuat-asistani",
-    [string]$ReleaseNotes = "İlk kararlı sürüm (v1.0.0): 50 resmî FSMVÜ mevzuat belgesi, 20+ otomatik canlı duyuru, 2026-2027 Akademik Takvim, @fsm.edu.tr E-Posta Merkezi, ekran görüntüsü KVKK sansürlü sohbet, çift yönlü KVKK maskeleme, çift hesaplı NotebookLM ve GitHub otomatik güncelleme.",
+    [string]$ReleaseNotes = "FSMVU Mevzuat Asistani v1.0.0: 68 resmi FSMVU + YOK/2547/KVKK belgesi, anlik IMAP IDLE @fsm.edu.tr e-posta istemcisi, imza gorseli destegi, tablolu zengin FSMVU/YOK/Resmi Gazete duyuru takibi, 14 kategorili yerel KVKK kalkani ve ekran gizliligi.",
     [switch]$SkipSourcePreindex
 )
 

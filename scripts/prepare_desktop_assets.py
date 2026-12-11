@@ -299,8 +299,106 @@ def strip_html(raw: str) -> str:
     return clean_extracted_text(html_lib.unescape(s))
 
 
+def extract_div_by_class(raw_html: str, class_sub: str) -> str:
+    """Extract full inner HTML of the first <div> matching class_sub using balanced div depth."""
+    m = re.search(rf'<div\b[^>]*class=["\'][^"\']*{re.escape(class_sub)}[^"\']*["\'][^>]*>', raw_html, re.I | re.S)
+    if not m:
+        return ""
+    start = m.end()
+    depth = 1
+    for tm in re.finditer(r"<(/?)div\b[^>]*>", raw_html[start:], re.I):
+        if tm.group(1) == "/":
+            depth -= 1
+        else:
+            depth += 1
+        if depth == 0:
+            return raw_html[start : start + tm.start()]
+    return raw_html[start : start + 40000]
+
+
+def sanitize_announcement_html(raw_html: str, base_url: str) -> str:
+    if not raw_html:
+        return ""
+    s = re.sub(r"<(script|style|iframe|object|embed|form|noscript)[^>]*>.*?</\1>", "", raw_html, flags=re.I | re.S)
+    s = re.sub(r'\son\w+\s*=\s*(["\']).*?\1', "", s, flags=re.I | re.S)
+    s = re.sub(r"<div[^>]*fsm-page-news-navigation[^>]*>[\s\S]*$", "", s, flags=re.I)
+    s = re.sub(
+        r'\s(?:style|width|height|border|cellpadding|cellspacing|align|valign|bgcolor)\s*=\s*(["\']).*?\1',
+        "",
+        s,
+        flags=re.I,
+    )
+
+    def _rewrite_anchor(m: re.Match[str]) -> str:
+        href_raw = html_lib.unescape(m.group(2)).strip()
+        inner = m.group(4)
+        if href_raw.lower().startswith("javascript:"):
+            return inner
+        abs_url = urllib.parse.urljoin(base_url, href_raw)
+        plain_inner = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html_lib.unescape(inner))).strip()
+        is_file = abs_url.lower().endswith((".pdf", ".docx", ".doc", ".xlsx")) or plain_inner.upper() == "PDF"
+        cls = ' class="ann-file-link"' if is_file else ""
+        disp = "📄 PDF" if plain_inner.upper() == "PDF" else inner
+        return f'<a{cls} href="{html_lib.escape(abs_url, quote=True)}" target="_blank" rel="noopener noreferrer">{disp}</a>'
+
+    s = re.sub(r'<a\b[^>]*?href\s*=\s*(["\'])([^"\']+)\1([^>]*)>(.*?)</a>', _rewrite_anchor, s, flags=re.I | re.S)
+
+    def _rewrite_img(m: re.Match[str]) -> str:
+        src_raw = html_lib.unescape(m.group(2)).strip()
+        abs_src = urllib.parse.urljoin(base_url, src_raw)
+        return f'<img src="{html_lib.escape(abs_src, quote=True)}" referrerpolicy="no-referrer" loading="lazy" />'
+
+    s = re.sub(r'<img\b[^>]*?src\s*=\s*(["\'])([^"\']+)\1[^>]*/?>', _rewrite_img, s, flags=re.I | re.S)
+    s = re.sub(r"<p[^>]*>(?:\s|&nbsp;|&#160;|<br\s*/?>)*</p>", "", s, flags=re.I)
+    return s.strip()
+
+
+def html_to_structured_text(raw_html: str, base_url: str) -> str:
+    if not raw_html:
+        return ""
+    s = re.sub(r"<(script|style|noscript)[^>]*>.*?</\1>", " ", raw_html, flags=re.I | re.S)
+    s = re.sub(r"<div[^>]*fsm-page-news-navigation[^>]*>[\s\S]*$", "", s, flags=re.I)
+
+    def _link_to_text(m: re.Match[str]) -> str:
+        href_raw = html_lib.unescape(m.group(2)).strip()
+        label = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html_lib.unescape(m.group(3)))).strip()
+        abs_url = urllib.parse.urljoin(base_url, href_raw)
+        if abs_url.lower().endswith(".pdf") or label.upper() == "PDF":
+            return f"{label} ({abs_url})"
+        return label
+
+    s = re.sub(r'<a\b[^>]*href\s*=\s*(["\'])([^"\']+)\1[^>]*>(.*?)</a>', _link_to_text, s, flags=re.I | re.S)
+
+    def _row_to_pipe(m: re.Match[str]) -> str:
+        cells = [
+            re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html_lib.unescape(c))).strip()
+            for c in re.findall(r"<t[hd]\b[^>]*>(.*?)</t[hd]>", m.group(1), flags=re.I | re.S)
+        ]
+        cells = [c for c in cells if c]
+        return ("\n| " + " | ".join(cells) + " |\n") if cells else "\n"
+
+    s = re.sub(r"<tr\b[^>]*>(.*?)</tr>", _row_to_pipe, s, flags=re.I | re.S)
+    s = re.sub(r"<(br|p|div|li|h[1-6])[^>]*>", "\n", s, flags=re.I)
+    s = re.sub(r"<[^>]+>", " ", s)
+    s = html_lib.unescape(s)
+    s = re.sub(r"Bir Önceki Duyuruyu Oku[\s\S]*$", "", s, flags=re.I)
+    return clean_extracted_text(s)
+
+
+def build_clean_ann_summary(raw_html: str, title: str) -> str:
+    without_tables = re.sub(r"<table\b[^>]*>.*?</table>", " ", raw_html, flags=re.I | re.S)
+    text = re.sub(r"\s+", " ", strip_html(without_tables)).strip()
+    if len(text) < 25:
+        text = re.sub(r"\s+", " ", strip_html(raw_html)).strip()
+    text = re.sub(r"^(?:FATİH SULTAN MEHMET VAKIF ÜNİVERSİTESİ|ÖĞRETİM ELEMANI ALIMI [A-ZÇĞİÖŞÜ\s]{8,80})\s*", "", text)
+    text = re.sub(r"Bir Önceki Duyuruyu Oku.*$", "", text, flags=re.I).strip()
+    if len(text) > 220:
+        text = text[:220].rsplit(" ", 1)[0].strip() + "…"
+    return text or title
+
+
 def seed_live_announcements() -> None:
-    """Seed latest live ogrenci.fsm.edu.tr + www.fsm.edu.tr announcements into PrebuiltData."""
+    """Seed latest live FSMVU (Ogrenci Isleri + Genel), YOK, and Resmi Gazete notices with rich HTML."""
     seen_paths: set[str] = set()
     seen_titles: set[str] = set()
     discovered: list[tuple[str, str, str]] = []
@@ -346,22 +444,21 @@ def seed_live_announcements() -> None:
             c_m = re.search(r'class=["\'][^"\']*fsm-page-news-category[^"\']*["\'][^>]*>(.*?)</div>', detail, re.I | re.S)
             cat = re.sub(r"\s+", " ", strip_html(c_m.group(1))) if c_m else board
 
-            b_m = re.search(
-                r'class=["\'][^"\']*fsm-page-news-content[^"\']*["\'][^>]*>(.*?)</div>\s*(?:</div>|</section>)',
-                detail,
-                re.I | re.S,
-            )
-            body_html = b_m.group(1) if b_m else ""
-            pdfs = list(dict.fromkeys(urllib.parse.urljoin(url, html_lib.unescape(p)) for p in re.findall(r'href=["\']([^"\']+\.pdf[^"\']*)["\']', body_html, re.I)))
+            body_html = extract_div_by_class(detail, "fsm-page-news-content")
+            nav_pos = body_html.lower().find("fsm-page-news-navigation")
+            if nav_pos > 0:
+                body_html = body_html[:nav_pos]
 
-            body_text = strip_html(body_html) or title
+            pdfs = list(dict.fromkeys(urllib.parse.urljoin(url, html_lib.unescape(p)) for p in re.findall(r'href=["\']([^"\']+\.pdf[^"\']*)["\']', body_html, re.I)))
+            sanitized_html = sanitize_announcement_html(body_html, url)
+            body_text = html_to_structured_text(body_html, url) or title
             if pdfs:
                 names = [Path(urllib.parse.unquote(urllib.parse.urlparse(u).path)).name for u in pdfs]
                 body_text += "\n\nEkli Resmî PDF Belgeleri:\n- " + "\n- ".join(names)
 
-            summary = re.sub(r"\s+", " ", body_text).strip()
-            if len(summary) > 250:
-                summary = summary[:250].rsplit(" ", 1)[0] + "…"
+            summary = build_clean_ann_summary(body_html, title)
+            if not sanitized_html:
+                sanitized_html = f"<p>{html_lib.escape(body_text).replace(chr(10), '<br/>')}</p>"
 
             ann_id = "ann_" + hashlib.sha256(url.encode("utf-8")).hexdigest()[:10]
             items.append(
@@ -375,6 +472,7 @@ def seed_live_announcements() -> None:
                     "url": url,
                     "summary": summary,
                     "content": body_text,
+                    "htmlContent": sanitized_html,
                     "attachmentPdfUrls": pdfs,
                     "fetchedAt": datetime.now().strftime("%Y-%m-%d %H:%M"),
                 }
@@ -382,10 +480,47 @@ def seed_live_announcements() -> None:
         except Exception:
             continue
 
+    # Also seed latest YOK announcements
+    try:
+        yok_url = "https://www.yok.gov.tr/tr/announcements"
+        yok_page = fetch_url_text(yok_url)
+        yok_seen: set[str] = set()
+        today_iso = datetime.now().strftime("%Y-%m-%d")
+        today_disp = datetime.now().strftime("%d.%m.%Y")
+        for href, inner in re.findall(r'<a[^>]+href=["\']([^"\']*\/tr\/announcements\/[^"\'?#]+)["\'][^>]*>(.*?)</a>', yok_page, re.I | re.S):
+            if len(yok_seen) >= 6:
+                break
+            full_u = urllib.parse.urljoin(yok_url, html_lib.unescape(href).strip()).split("?")[0]
+            t = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html_lib.unescape(inner))).strip()
+            if len(t) < 10 or full_u in yok_seen:
+                continue
+            yok_seen.add(full_u)
+            ann_id = "yok_" + hashlib.sha256(full_u.encode("utf-8")).hexdigest()[:10]
+            rich = f'<p>{html_lib.escape(t)}</p><p><a class="ann-file-link" href="{html_lib.escape(full_u, quote=True)}" target="_blank" rel="noopener noreferrer">YÖK Resmî Duyurusunu Aç ↗</a></p>'
+            items.append(
+                {
+                    "id": ann_id,
+                    "title": t,
+                    "dateDisplay": today_disp,
+                    "dateIso": today_iso,
+                    "sourceBoard": "YÖK",
+                    "category": "Yükseköğretim Kurulu (YÖK)",
+                    "url": full_u,
+                    "summary": f"YÖK Resmî Duyurusu — {t}",
+                    "content": f"{t}\nKaynak: {full_u}",
+                    "htmlContent": rich,
+                    "attachmentPdfUrls": [],
+                    "fetchedAt": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                }
+            )
+    except Exception as exc:
+        print(f"[WARN] Could not seed YOK announcements: {exc}")
+
+    items.sort(key=lambda x: (x["sourceBoard"] != "Öğrenci İşleri", x["dateIso"]), reverse=False)
     items.sort(key=lambda x: x["dateIso"], reverse=True)
     cache = {"lastSyncAt": datetime.now().strftime("%d.%m.%Y %H:%M"), "items": items}
     (PREBUILT_DIR / "announcements_seed.json").write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
-    print(f"[OK] Seeded {len(items)} live FSMVU announcements into announcements_seed.json")
+    print(f"[OK] Seeded {len(items)} rich-HTML live announcements into announcements_seed.json")
 
 
 if __name__ == "__main__":

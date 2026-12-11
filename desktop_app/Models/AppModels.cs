@@ -131,11 +131,12 @@ public sealed class AnnouncementItem
     public string Title { get; set; } = "";
     public string DateDisplay { get; set; } = "";
     public string DateIso { get; set; } = "";
-    public string SourceBoard { get; set; } = "Öğrenci İşleri"; // "Öğrenci İşleri" | "FSMVÜ Genel"
+    public string SourceBoard { get; set; } = "Öğrenci İşleri"; // "Öğrenci İşleri" | "FSMVÜ Genel" | "YÖK" | "Resmî Gazete"
     public string Category { get; set; } = "Öğrenci İşleri Direktörlüğü";
     public string Url { get; set; } = "";
     public string Summary { get; set; } = "";
     public string Content { get; set; } = "";
+    public string HtmlContent { get; set; } = "";
     public List<string> AttachmentPdfUrls { get; set; } = new();
     public string FetchedAt { get; set; } = "";
 }

@@ -76,13 +76,21 @@ public sealed class MainForm : Form
         };
         Controls.Add(_webView);
 
-        // Background auto-sync of official FSMVU announcements every 6 hours
-        _annSyncTimer = new System.Windows.Forms.Timer { Interval = 6 * 60 * 60 * 1000 };
+        // Background auto-sync of official FSMVU, YOK, and Resmi Gazete feeds every 30 minutes
+        _annSyncTimer = new System.Windows.Forms.Timer { Interval = 30 * 60 * 1000 };
         _annSyncTimer.Tick += async (_, _) => await RunBackgroundAnnouncementSyncAsync();
+
+        _email.InboxLiveUpdated += OnInboxLiveUpdated;
 
         Load += async (_, _) =>
         {
             await InitializeWebViewAsync(baseDir);
+            // Start real-time IMAP IDLE mail listener immediately if @fsm.edu.tr account is saved
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(1800);
+                _email.StartOrRestartLiveMonitor();
+            });
             if (_settings.Current.AutoSyncAnnouncements)
             {
                 _annSyncTimer.Start();
@@ -90,6 +98,26 @@ public sealed class MainForm : Form
                 {
                     await Task.Delay(2500);
                     await RunBackgroundAnnouncementSyncAsync();
+                    // Check for brand-new FSMVU mevzuat PDFs once per session
+                    var newPdfs = await _onlineRefresh.SyncNewOfficialMevzuatPdfsAsync();
+                    if (newPdfs > 0)
+                    {
+                        BeginInvoke(() =>
+                        {
+                            try
+                            {
+                                _webView.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new
+                                {
+                                    type = "announcementsUpdated",
+                                    added = newPdfs,
+                                    total = _announcements.Cache.Items.Count,
+                                    message = $"{newPdfs} yeni resmî FSMVÜ mevzuat belgesi otomatik indirildi.",
+                                    bootstrap = BuildBootstrapPayload()
+                                }, JsonOpts));
+                            }
+                            catch { }
+                        });
+                    }
                 });
             }
             if (_settings.Current.AutoCheckUpdates)
@@ -102,6 +130,41 @@ public sealed class MainForm : Form
             }
         };
         FormClosing += OnMainFormClosing;
+    }
+
+    private void OnInboxLiveUpdated(List<EmailMessageDto> newMessages, int unreadCount, bool isInitial)
+    {
+        try
+        {
+            BeginInvoke(() =>
+            {
+                try
+                {
+                    if (_webView.CoreWebView2 is not null)
+                    {
+                        var payload = JsonSerializer.Serialize(new
+                        {
+                            type = "mailLiveDelta",
+                            newMessages,
+                            unreadCount,
+                            isInitial
+                        }, JsonOpts);
+                        _webView.CoreWebView2.PostWebMessageAsJson(payload);
+                    }
+
+                    if (!isInitial && newMessages.Count > 0 && (!Visible || WindowState == FormWindowState.Minimized))
+                    {
+                        var latest = newMessages[0];
+                        _trayIcon.BalloonTipTitle = $"Yeni @fsm.edu.tr E-Postası ({latest.FromName})";
+                        _trayIcon.BalloonTipText = latest.Subject;
+                        _trayIcon.BalloonTipIcon = ToolTipIcon.Info;
+                        _trayIcon.ShowBalloonTip(5000);
+                    }
+                }
+                catch { }
+            });
+        }
+        catch { }
     }
 
     private async Task RunBackgroundAnnouncementSyncAsync()
@@ -227,6 +290,7 @@ public sealed class MainForm : Form
         {
             _allowRealExit = true;
             _annSyncTimer.Stop();
+            _email.StopLiveMonitor();
             _trayIcon.Visible = false;
             Application.Exit();
         };
@@ -291,6 +355,7 @@ public sealed class MainForm : Form
         }
 
         _annSyncTimer.Stop();
+        _email.StopLiveMonitor();
         _trayIcon.Visible = false;
         _trayIcon.Dispose();
     }
@@ -315,6 +380,7 @@ public sealed class MainForm : Form
             core.SetVirtualHostNameToFolderMapping("app.fsmvu.local", wwwrootDir, CoreWebView2HostResourceAccessKind.Allow);
             core.SetVirtualHostNameToFolderMapping("kaynaklar.fsmvu.local", _kb.BundledSourcesDir, CoreWebView2HostResourceAccessKind.Allow);
             core.SetVirtualHostNameToFolderMapping("kullanici.fsmvu.local", _kb.UserSourcesDir, CoreWebView2HostResourceAccessKind.Allow);
+            core.SetVirtualHostNameToFolderMapping("imzalar.fsmvu.local", _settings.SignaturesDir, CoreWebView2HostResourceAccessKind.Allow);
 
             core.NewWindowRequested += (_, args) =>
             {
@@ -644,8 +710,9 @@ public sealed class MainForm : Form
 
     private async Task<object> HandleDetectMailSignatureAsync()
     {
-        var (ok, detectedText, message) = await _email.DetectSignatureFromSentAsync();
-        return new { ok, detectedText, message };
+        var (ok, detectedText, detectedHtml, imagePath, message) = await _email.DetectSignatureFromSentAsync();
+        string imageFileName = !string.IsNullOrWhiteSpace(imagePath) ? Path.GetFileName(imagePath) : "";
+        return new { ok, detectedText, detectedHtml, imagePath, imageFileName, message };
     }
 
     private object HandlePickSignatureImage()
@@ -676,6 +743,10 @@ public sealed class MainForm : Form
             cfg.DefaultSignatureId = payload["defaultSignatureId"]!.GetValue<string>();
         }
         _settings.Save(cfg);
+        if (payload["mailAddress"] is not null || payload["newMailPassword"] is not null || payload["clearMailPassword"] is not null)
+        {
+            _email.StartOrRestartLiveMonitor();
+        }
         return new { ok = true, bootstrap = BuildBootstrapPayload() };
     }
 
@@ -898,6 +969,10 @@ public sealed class MainForm : Form
             _settings.SetMailPassword(payload["newMailPassword"]!.GetValue<string>());
 
         _settings.Save(cfg);
+        if (payload["mailAddress"] is not null || payload["newMailPassword"] is not null || payload["clearMailPassword"] is not null)
+        {
+            _email.StartOrRestartLiveMonitor();
+        }
         return new { ok = true, bootstrap = BuildBootstrapPayload() };
     }
 

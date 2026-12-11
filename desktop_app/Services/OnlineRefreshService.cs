@@ -106,6 +106,47 @@ public sealed class OnlineRefreshService
         }
     }
 
+    /// <summary>
+    /// Automatically checks https://www.fsm.edu.tr/mevzuat for newly published official FSMVU PDFs
+    /// not yet present in the knowledge base and imports them quietly in the background.
+    /// </summary>
+    public async Task<int> SyncNewOfficialMevzuatPdfsAsync(CancellationToken ct = default)
+    {
+        int newlyAdded = 0;
+        try
+        {
+            var baseUri = new Uri("https://www.fsm.edu.tr/mevzuat");
+            var html = await Http.GetStringAsync(baseUri, ct);
+            var existingUrls = new HashSet<string>(
+                _kb.Documents.Where(d => !string.IsNullOrWhiteSpace(d.SourceUrl)).Select(d => d.SourceUrl.Trim()),
+                StringComparer.OrdinalIgnoreCase);
+            var existingNames = new HashSet<string>(
+                _kb.Documents.Select(d => KnowledgeBaseService.NormalizeTr(Path.GetFileNameWithoutExtension(d.NotebookFilename))),
+                StringComparer.OrdinalIgnoreCase);
+
+            var pdfMatches = Regex.Matches(html, @"href=[""']([^""']+\.pdf[^""']*)[""']", RegexOptions.IgnoreCase);
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (Match m in pdfMatches)
+            {
+                if (newlyAdded >= 5) break;
+                var href = System.Net.WebUtility.HtmlDecode(m.Groups[1].Value).Trim();
+                if (!Uri.TryCreate(baseUri, href, out var absUri)) continue;
+                var fullUrl = absUri.ToString();
+                if (!seen.Add(fullUrl) || existingUrls.Contains(fullUrl)) continue;
+
+                var stem = Path.GetFileNameWithoutExtension(Uri.UnescapeDataString(absUri.AbsolutePath));
+                var normStem = KnowledgeBaseService.NormalizeTr(stem);
+                if (string.IsNullOrWhiteSpace(normStem) || existingNames.Contains(normStem)) continue;
+
+                var imp = await ImportFromUrlAsync(fullUrl, "Otomatik Güncellenen FSMVÜ Mevzuatı", ct);
+                if (imp.Success && imp.ImportedCount > 0) newlyAdded += imp.ImportedCount;
+            }
+        }
+        catch { }
+        return newlyAdded;
+    }
+
     private static string StripHtmlToMarkdown(string html, string sourceUrl)
     {
         var titleMatch = Regex.Match(html, @"<title[^>]*>(.*?)</title>", RegexOptions.IgnoreCase | RegexOptions.Singleline);

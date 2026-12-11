@@ -76,6 +76,10 @@
             <div class="engine-status-sub" id="engineStatusSub">0 TL · Çevrimdışı Hazır</div>
           </div>
         </div>
+        <div class="sidebar-author-credit">
+          <div class="author-line-main">Dijitalleştirme &amp; Geliştirme: <strong>Mahmut GÖK</strong></div>
+          <div class="author-line-sub">Öğrenci İşleri Direktörlüğü · Büro Görevlisi</div>
+        </div>
         <div class="sidebar-version" id="sidebarVersion">v1.0.0 · KVKK Korumalı</div>
       </div>
     </aside>
@@ -107,12 +111,16 @@
         <div class="topbar-right">
           <div class="topbar-search">
             <span class="topbar-search-ico" aria-hidden="true">🔍</span>
-            <input type="text" id="topQuickSearch" placeholder="Mevzuat, duyuru veya takvimde ara... (Enter)" autocomplete="off" />
+            <input type="text" id="topQuickSearch" placeholder="Mevzuat, YÖK, duyuru veya takvimde ara..." autocomplete="off" />
           </div>
-          <select id="chatHistorySelect" class="history-select" title="Önceki sohbetler" aria-label="Önceki sohbetler">
-            <option value="">Sohbet Geçmişi</option>
-          </select>
-          <button type="button" class="btn btn-teal-soft btn-sm" id="topNewChatBtn">+ Yeni Sohbet</button>
+          <button type="button" class="btn btn-outline btn-sm" id="topPrivacyToggleBtn" title="Öğrenci yanınızdayken ekrandaki kişisel bilgileri ve e-posta listesini tek tıkla bulanıklaştırın">👁️ Ekran Gizliliği</button>
+          <div class="topbar-chat-controls" id="topbarChatControls">
+            <select id="chatHistorySelect" class="history-select" title="Önceki sohbetler" aria-label="Önceki sohbetler">
+              <option value="">Sohbet Geçmişi</option>
+            </select>
+            <button type="button" class="btn btn-outline btn-icon-sm" id="topClearSessionBtn" title="Seçili sohbeti geçmişten sil" style="display:none;">🗑️</button>
+            <button type="button" class="btn btn-teal-soft btn-sm" id="topNewChatBtn">+ Yeni Sohbet</button>
+          </div>
         </div>
       </header>
 
@@ -127,18 +135,18 @@
                 <div class="welcome-top">
                   <img src="assets/fsmvu-logo.png" alt="FSMVÜ" class="welcome-logo" />
                   <div>
-                    <div class="welcome-kicker">FSMVÜ ÖĞRENCİ İŞLERİ DİREKTÖRLÜĞÜ</div>
-                    <h2>Mevzuat, Güncel Duyuru ve Prosedür Sohbet Asistanı</h2>
+                    <div class="welcome-kicker">FSMVÜ ÖĞRENCİ İŞLERİ DİREKTÖRLÜĞÜ · CANLI MEVZUAT &amp; İLETİŞİM MERKEZİ</div>
+                    <h2>Mevzuat, YÖK Üst Kuralları, Güncel Duyuru ve Prosedür Asistanı</h2>
                     <p>
                       Sorunuzu yazın, gelen bir e-postayı yapıştırın ya da <strong>Ctrl+V ile ekran görüntüsü</strong> ekleyin.
-                      Asistan resmî mevzuat, canlı üniversite duyuruları ve 2026–2027 takviminden dayanaklı yanıt üretir; tek tıkla e-posta taslağı hazırlar.
+                      Asistan FSMVÜ yönetmelik/yönergeleri, <strong>2547 / YÖK / KVKK / Askeralma üst mevzuatı</strong>, canlı üniversite/YÖK/Resmî Gazete duyuruları ve 2026–2027 takviminden dayanaklı yanıt üretir.
                     </p>
                   </div>
                 </div>
 
                 <div class="welcome-metrics">
-                  <div class="w-metric"><strong id="wDocs">50</strong><span>Resmî Belge</span></div>
-                  <div class="w-metric"><strong id="wAnns">0</strong><span>Güncel Duyuru</span></div>
+                  <div class="w-metric"><strong id="wDocs">68</strong><span>FSMVÜ &amp; YÖK Belgesi</span></div>
+                  <div class="w-metric"><strong id="wAnns">0</strong><span>Canlı Duyuru &amp; R.G.</span></div>
                   <div class="w-metric"><strong id="wCal">90</strong><span>Takvim Kaydı</span></div>
                   <div class="w-metric"><strong id="wFaqs">16</strong><span>Resmî S.S.S.</span></div>
                 </div>
@@ -148,6 +156,9 @@
                   <button type="button" class="starter-tab" data-audience="ogrenci">Öğrenci İçin Örnek Sorular</button>
                 </div>
                 <div class="starter-grid" id="starterPromptGrid"></div>
+                <div class="welcome-credit-line">
+                  FSMVÜ Öğrenci İşleri Direktörlüğü dijitalleştirme ve teknoloji süreçleri kapsamında Büro Görevlisi <strong>Mahmut GÖK</strong> tarafından geliştirilmiştir.
+                </div>
               </div>
             </div>
 
@@ -173,6 +184,7 @@
                   placeholder="Sorunuzu yazın veya Ctrl+V ile e-posta/mesaj ekran görüntüsü yapıştırın..."
                   autocomplete="off"
                 ></textarea>
+                <button type="button" class="btn btn-teal-soft chat-kvkk-btn" id="chatMaskInputBtn" title="Yazdığınız veya yapıştırdığınız metindeki tüm kişisel verileri internete gitmeden yerelde gizler">🛡️ Gizle</button>
                 <button type="submit" class="btn btn-red chat-send-btn" id="chatSendBtn">Gönder ➤</button>
               </form>
 
@@ -299,8 +311,8 @@
         <div class="panel-scroll">
           <div class="section-head-row">
             <div>
-              <h2 class="section-h2"><span class="h2-light">GÜNCEL FSMVÜ</span> <span class="h2-bold">DUYURULARI</span></h2>
-              <p class="section-sub" id="annSyncMeta">Uygulama açılışında ogrenci.fsm.edu.tr ve fsm.edu.tr duyurularını otomatik tarar.</p>
+              <h2 class="section-h2"><span class="h2-light">GÜNCEL FSMVÜ, YÖK</span> <span class="h2-bold">VE RESMÎ GAZETE</span></h2>
+              <p class="section-sub" id="annSyncMeta">Uygulama ogrenci.fsm.edu.tr, fsm.edu.tr, yok.gov.tr ve resmigazete.gov.tr kaynaklarını otomatik tarar.</p>
             </div>
             <div class="head-actions">
               <button type="button" class="btn btn-red btn-sm" id="annSyncNowBtn">🔄 Şimdi Tara &amp; Güncelle</button>
@@ -325,7 +337,7 @@
           <div class="section-head-row">
             <div>
               <h2 class="section-h2"><span class="h2-light">MEVZUAT</span> <span class="h2-bold">KÜTÜPHANESİ</span></h2>
-              <p class="section-sub">Tüm resmî FSMVÜ yönetmelikleri, yönergeleri, usul-esasları, kılavuzları ve sonradan eklenen belgeler.</p>
+              <p class="section-sub">Tüm resmî FSMVÜ yönetmelikleri/yönergeleri, 2547/6698/7179/3071/4982 Kanunları, YÖK üst yönetmelikleri ve sonradan eklenen belgeler.</p>
             </div>
             <div class="head-actions">
               <button type="button" class="btn btn-teal btn-sm" id="libAddFilesBtn">+ Belge İçe Aktar</button>
@@ -465,17 +477,22 @@
               <div class="kvkk-head">
                 <label for="kvkkInput" class="card-box-title">1. Ham Metni Yapıştırın</label>
                 <div class="btn-group-wrap">
+                  <button type="button" class="btn btn-teal-soft btn-sm" id="kvkkMaskSelectionBtn" title="Metin kutusunda fareyle seçtiğiniz özel kelime veya ifadeyi anında [OZEL_VERI] yapar">🔒 Seçili Metni Gizle</button>
                   <button type="button" class="btn btn-outline btn-sm" id="kvkkDemoBtn">Örnek</button>
                   <button type="button" class="btn btn-outline btn-sm" id="kvkkClearBtn">Temizle</button>
                 </div>
               </div>
-              <textarea id="kvkkInput" class="kvkk-textarea" placeholder="Öğrenci dilekçesi veya e-posta metnini buraya yapıştırın..."></textarea>
-              <div class="btn-group-wrap" style="margin-top:12px;">
+              <textarea id="kvkkInput" class="kvkk-textarea" placeholder="Öğrenci dilekçesi, sağlık raporu notu veya e-posta metnini buraya yapıştırın (Ad Soyad, T.C./Yabancı Kimlik, Pasaport, Öğrenci No, Telefon, E-posta, IBAN, Kart, Doğum Tarihi, Adres, ICD-10/Rapor No, e-Devlet Barkod ve Şifreler otomatik algılanır)..."></textarea>
+              <div class="btn-group-wrap" style="margin-top:10px;">
                 <select id="kvkkModeSelect" class="input-field" style="width:auto;">
                   <option value="labeled">Etiketli Gizle ([AD_SOYAD], [TC_KIMLIK] — Geri Doldurulabilir)</option>
                   <option value="xxxxx">Klasik XXXXX Gizle</option>
                 </select>
-                <button type="button" class="btn btn-red" id="kvkkMaskBtn">Verileri Gizle</button>
+                <button type="button" class="btn btn-red" id="kvkkMaskBtn">🛡️ Tüm Kişisel Verileri Gizle</button>
+              </div>
+              <div class="inline-form-row" style="margin-top:10px;">
+                <input type="text" id="kvkkCustomWordInput" class="input-field input-sm" placeholder="Ekstra gizlemek istediğiniz özel isim, şirket veya kelime..." />
+                <button type="button" class="btn btn-outline btn-sm" id="kvkkMaskCustomWordBtn">+ Özel İfadeyi Gizle</button>
               </div>
             </div>
 
@@ -640,6 +657,7 @@
                     <button type="button" class="btn btn-outline btn-sm" id="sigClearImgBtn" style="display:none;">Görseli Kaldır</button>
                     <span class="field-hint" id="sigImgNameHint" style="margin:0;">Görsel seçilmedi</span>
                   </div>
+                  <div id="sigLivePreviewBox" class="sig-live-preview" style="display:none;"></div>
                 </div>
                 <div class="btn-group-wrap">
                   <button type="button" class="btn btn-red btn-sm" id="sigAddSaveBtn">+ İmzayı Kaydet</button>
@@ -648,6 +666,23 @@
 
               <h4 style="margin:14px 0 8px;font-size:13px;color:#02141C;">Kayıtlı İmzalarım</h4>
               <div id="signaturesListBox" class="user-docs-list"></div>
+            </div>
+          </div>
+
+          <!-- Institutional Attribution & Digitalization Card -->
+          <div class="card-box institutional-credit-card" style="margin-top:18px;">
+            <div class="inst-credit-left">
+              <img src="assets/fsmvu-logo.png" alt="FSMVÜ" class="inst-credit-logo" />
+              <div>
+                <div class="drawer-kicker">KURUMSAL KÜNYE &amp; DİJİTAL DÖNÜŞÜM</div>
+                <h3 class="card-box-title" style="margin:2px 0 4px;">Fatih Sultan Mehmet Vakıf Üniversitesi — Öğrenci İşleri Direktörlüğü</h3>
+                <p class="section-sub" style="margin:0;">
+                  <strong>Dijitalleştirme, Teknoloji ve Yazılım Geliştirme:</strong> Mahmut GÖK — <em>Büro Görevlisi · Öğrenci İşleri Direktörlüğü</em>
+                </p>
+                <p class="field-hint" style="margin:4px 0 0;">
+                  Kapsam: FSMVÜ İç Mevzuatı, 2547 / YÖK / KVKK / Askeralma Üst Mevzuatı, Canlı Resmî Gazete · YÖK · Üniversite Duyuru Takibi, Anlık Kurumsal E-Posta İstemcisi ve 14 Kategorili Yerel KVKK Koruması.
+                </p>
+              </div>
             </div>
           </div>
         </div>
@@ -671,6 +706,7 @@
       </div>
       <div class="drawer-body">
         <iframe id="drawerPdfFrame" class="drawer-pdf-frame" title="PDF Önizleme" style="display:none;"></iframe>
+        <div id="drawerRichHtml" class="drawer-rich-html" style="display:none;"></div>
         <div id="drawerTextContent" class="drawer-text-content" style="display:none;"></div>
       </div>
     </div>
