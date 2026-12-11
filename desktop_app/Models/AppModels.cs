@@ -219,14 +219,15 @@ public sealed class AppSettings
     public string CorporateAccountHint { get; set; } = "fsmvuoid@gmail.com";
     public string PreferredBrowser { get; set; } = "auto";
 
-    // Corporate FSMVU Email (Google Workspace IMAP/SMTP)
+    // Corporate FSMVU Email (Google Workspace IMAP/SMTP) + User-Managed Signatures
     public string MailAddress { get; set; } = "";
     public string EncryptedMailPassword { get; set; } = "";
     public string ImapHost { get; set; } = "imap.gmail.com";
     public int ImapPort { get; set; } = 993;
     public string SmtpHost { get; set; } = "smtp.gmail.com";
     public int SmtpPort { get; set; } = 587;
-    public string MailSignature { get; set; } = "Saygılarımızla,\nFatih Sultan Mehmet Vakıf Üniversitesi\nÖğrenci İşleri Direktörlüğü\nTel: 0212 521 81 00 | ogrenci.fsm.edu.tr";
+    public string DefaultSignatureId { get; set; } = "";
+    public List<EmailSignatureItem> Signatures { get; set; } = new();
 
     // Announcements auto-sync & GitHub Auto-Update
     public bool AutoSyncAnnouncements { get; set; } = true;
@@ -262,7 +263,8 @@ public sealed class SettingsViewDto
     public int ImapPort { get; set; } = 993;
     public string SmtpHost { get; set; } = "smtp.gmail.com";
     public int SmtpPort { get; set; } = 587;
-    public string MailSignature { get; set; } = "";
+    public string DefaultSignatureId { get; set; } = "";
+    public List<EmailSignatureItem> Signatures { get; set; } = new();
     public bool AutoSyncAnnouncements { get; set; } = true;
     public bool AutoCheckUpdates { get; set; } = true;
     public string GithubRepo { get; set; } = "mrmahmutgok/fsmvu-mevzuat-asistani";
@@ -350,19 +352,41 @@ public sealed class ChatResponseDto
     public QuotaStatusDto? Quota { get; set; }
 }
 
+public sealed class EmailSignatureItem
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string TextBody { get; set; } = "";
+    public string HtmlBody { get; set; } = "";
+    public string ImagePath { get; set; } = "";
+}
+
+public sealed class EmailAttachmentDto
+{
+    public int Index { get; set; }
+    public string FileName { get; set; } = "";
+    public string ContentType { get; set; } = "";
+    public string Extension { get; set; } = "";
+    public long SizeBytes { get; set; }
+}
+
 public sealed class EmailMessageDto
 {
     public string Uid { get; set; } = "";
+    public string FolderKey { get; set; } = "inbox";
     public string FromName { get; set; } = "";
     public string FromAddress { get; set; } = "";
+    public string ToDisplay { get; set; } = "";
     public string Subject { get; set; } = "";
     public string DateDisplay { get; set; } = "";
     public string DateIso { get; set; } = "";
     public string Preview { get; set; } = "";
     public string BodyText { get; set; } = "";
+    public string HtmlBody { get; set; } = "";
     public string Category { get; set; } = "Genel";
     public bool IsUnread { get; set; }
     public string MessageId { get; set; } = "";
+    public List<EmailAttachmentDto> Attachments { get; set; } = new();
 }
 
 public sealed class EmailDraftDto

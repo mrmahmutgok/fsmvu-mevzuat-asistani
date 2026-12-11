@@ -127,12 +127,11 @@ public sealed class AnnouncementSyncService
             }
 
             var discovered = new List<(string Url, string FallbackTitle, string Board)>();
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            // 1. Crawl Ogrenci Isleri announcements
-            await DiscoverLinksAsync("https://ogrenci.fsm.edu.tr/", "Öğrenci İşleri", maxOgrenci, seen, discovered, ct);
-            // 2. Crawl University-wide announcements
-            await DiscoverLinksAsync("https://www.fsm.edu.tr/", "FSMVÜ Genel", maxGenel, seen, discovered, ct);
+            // 1. Crawl Ogrenci Isleri first (priority board), then University-wide deduplicated by /duyuru/ path!
+            await DiscoverLinksAsync("https://ogrenci.fsm.edu.tr/", "Öğrenci İşleri", maxOgrenci, seenPaths, discovered, ct);
+            await DiscoverLinksAsync("https://www.fsm.edu.tr/", "FSMVÜ Genel", maxGenel, seenPaths, discovered, ct);
 
             int updated = 0;
             var freshItems = new List<AnnouncementItem>();
@@ -164,7 +163,22 @@ public sealed class AnnouncementSyncService
                 }
             }
 
-            freshItems = freshItems
+            // Deduplicate by normalized URL path + normalized title (Ogrenci Isleri takes priority)
+            var deduped = new List<AnnouncementItem>();
+            var seenTitles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var seenUrlPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var item in freshItems
+                .OrderByDescending(x => x.SourceBoard == "Öğrenci İşleri")
+                .ThenByDescending(x => x.DateIso))
+            {
+                var pathKey = Uri.TryCreate(item.Url, UriKind.Absolute, out var u) ? u.AbsolutePath.TrimEnd('/') : item.Url;
+                var titleKey = KnowledgeBaseService.NormalizeTr(item.Title);
+                if (!seenUrlPaths.Add(pathKey) || !seenTitles.Add(titleKey)) continue;
+                deduped.Add(item);
+            }
+
+            freshItems = deduped
                 .OrderByDescending(x => x.DateIso)
                 .ThenBy(x => x.Title)
                 .Take(60)
@@ -210,7 +224,8 @@ public sealed class AnnouncementSyncService
                 var href = WebUtility.HtmlDecode(m.Groups[1].Value).Trim();
                 if (!Uri.TryCreate(baseUri, href, out var absUri)) continue;
                 var fullUrl = absUri.GetLeftPart(UriPartial.Path);
-                if (!seen.Add(fullUrl)) continue;
+                var pathKey = absUri.AbsolutePath.TrimEnd('/');
+                if (!seen.Add(pathKey)) continue;
 
                 var title = StripTags(m.Groups[2].Value);
                 if (title.Length < 6) continue;

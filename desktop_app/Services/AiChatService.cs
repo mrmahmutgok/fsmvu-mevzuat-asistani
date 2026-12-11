@@ -120,10 +120,10 @@ KESİN KURALLAR:
 
                 if (!string.IsNullOrWhiteSpace(llmReply))
                 {
-                    // Show citations ONLY when actually relevant (score >= 4.0 and not small talk)
+                    // Deduplicate citations by (DocId, Page for PDF / 0 for MD) so same doc never repeats!
                     var cleanCitations = isSmallTalk
                         ? new List<CitationDto>()
-                        : topChunks.Where(c => c.Score >= 4.0).Take(5).ToList();
+                        : DeduplicateCitations(topChunks.Where(c => c.Score >= 4.0)).Take(5).ToList();
 
                     return new ChatResponseDto
                     {
@@ -164,9 +164,10 @@ KESİN KURALLAR:
         string senderName,
         string tone,
         string? existingAnswer,
+        string? attachmentsText = null,
         CancellationToken ct = default)
     {
-        var queryForRag = $"{incomingSubject} {incomingMessage}".Trim();
+        var queryForRag = $"{incomingSubject} {incomingMessage} {(attachmentsText is not null && attachmentsText.Length > 400 ? attachmentsText[..400] : attachmentsText)}".Trim();
         var category = EmailService.ClassifyEmailCategory(incomingSubject, incomingMessage);
         var topChunks = _kb.RetrieveTopChunks(queryForRag, topK: 7, minScore: 3.0);
         var dates = _kb.FindMatchingCalendarEvents(queryForRag, 4);
@@ -176,19 +177,16 @@ KESİN KURALLAR:
         var provider = (cfg.AiProvider ?? "local").ToLowerInvariant();
         var activeModel = GetActiveModelName(provider, cfg);
         var apiKey = _settings.GetDecryptedApiKey();
-        var signature = string.IsNullOrWhiteSpace(cfg.MailSignature)
-            ? "Saygılarımızla,\nFatih Sultan Mehmet Vakıf Üniversitesi\nÖğrenci İşleri Direktörlüğü"
-            : cfg.MailSignature.Trim();
 
         var toneDesc = (tone ?? "ogrenci").ToLowerInvariant() switch
         {
-            "kurum_ici" => "Üniversite içi bir akademisyene veya dekanlığa yazılan kısa, saygılı, resmi kurumsal üslup",
-            "kisa_mesaj" => "WhatsApp veya kısa bilgilendirme mesajına uygun, net, sıcak ve 4-6 cümlelik özet üslup",
+            "kurum_ici" => "Üniversite içi bir yönetici, akademisyen veya çalışma arkadaşına yazılan kısa, saygılı, profesyonel ve net kurumsal üslup",
+            "kisa_mesaj" => "Kısa bilgilendirme mesajına uygun, net, sıcak ve 3-5 cümlelik özet üslup",
             _ => "Öğrenciye yazılan nazik, anlaşılır, yol gösterici ve resmî FSMVÜ Öğrenci İşleri e-posta üslubu"
         };
 
         var subjectReply = string.IsNullOrWhiteSpace(incomingSubject)
-            ? "FSMVÜ Öğrenci İşleri Bilgilendirme"
+            ? "Bilgilendirme"
             : (incomingSubject.StartsWith("Re:", StringComparison.OrdinalIgnoreCase) || incomingSubject.StartsWith("Ynt:", StringComparison.OrdinalIgnoreCase)
                 ? incomingSubject.Trim()
                 : $"Ynt: {incomingSubject.Trim()}");
@@ -198,16 +196,21 @@ KESİN KURALLAR:
             try
             {
                 var ctx = BuildRagContextBlock(topChunks, dates, faqs);
+                var attSection = string.IsNullOrWhiteSpace(attachmentsText)
+                    ? ""
+                    : $"\n\nE-POSTADAKİ EKLİ DOSYALARIN İÇERİĞİ:\n{attachmentsText}\n";
+
                 var prompt =
                     $"GELEN E-POSTA / TALEP:\nGönderen: {(string.IsNullOrWhiteSpace(senderName) ? "[AD_SOYAD]" : senderName)}\n" +
-                    $"Konu: {incomingSubject}\nMetin:\n{incomingMessage}\n\n" +
+                    $"Konu: {incomingSubject}\nMetin:\n{incomingMessage}{attSection}\n" +
                     (string.IsNullOrWhiteSpace(existingAnswer) ? "" : $"ÖNCEKİ ANALİZ ÖZETİ:\n{existingAnswer}\n\n") +
                     $"İSTENEN ÜSLUP: {toneDesc}\n\n" +
-                    "GÖREV: Yalnızca yukarıdaki resmî FSMVÜ kaynaklarına dayanarak doğrudan gönderilmeye hazır bir Türkçe yanıt taslağı yaz.\n" +
+                    "GÖREV: Gelen e-postayı ve varsa ekli dosyaların (Excel/PDF/Word) içeriğini dikkatlice inceleyip doğrudan gönderilmeye hazır, akıcı ve işlevsel bir Türkçe yanıt taslağı yaz.\n" +
                     "- İlk satırda 'KONU: ...' yaz, ardından boş satır bırakıp doğrudan hitapla başlayan e-posta gövdesini yaz.\n" +
-                    "- İlgili yönetmelik/yönerge/duyuru dayanağını nazikçe belirt.\n" +
+                    "- Eğer konu FSMVÜ mevzuatı, duyurusu veya takvimiyle ilgiliyse dayanağını kısaca belirt.\n" +
+                    "- Eğer konu kurum içi bir tablo/liste/evrak paylaşımı ise yapay mevzuat cümlesi uydurma; ekli dosyada gördüğün başlık/sütunlara göre gerçekçi, pratik ve net bir yanıt taslağı oluştur.\n" +
                     "- Metinde [AD_SOYAD], [OGRENCI_NO], [TC_KIMLIK], XXXXX gibi maskeli alanlar varsa aynen koru.\n" +
-                    $"- En sona şu imza bloğunu ekle:\n{signature}";
+                    "- ÖNEMLİ: Metnin sonuna ASLA kurumsal imza bloğu (Saygılarımızla, telefon, adres vb.) ekleme; kullanıcının kendi seçtiği imza gönderim sırasında otomatik eklenecektir.";
 
                 var (reply, pTok, oTok) = provider switch
                 {
@@ -236,7 +239,7 @@ KESİN KURALLAR:
                         Body = body,
                         Category = category,
                         ModeLabel = GetShortProviderBadge(provider, cfg),
-                        Citations = topChunks.Take(4).ToList(),
+                        Citations = DeduplicateCitations(topChunks).Take(4).ToList(),
                         Quota = qSnap
                     };
                 }
@@ -244,14 +247,13 @@ KESİN KURALLAR:
             catch { /* fall back cleanly to offline template */ }
         }
 
-        // Offline clean Turkish template fallback
         var sb = new StringBuilder();
         var greeting = (tone ?? "ogrenci").Equals("kurum_ici", StringComparison.OrdinalIgnoreCase)
             ? $"Sayın {(string.IsNullOrWhiteSpace(senderName) ? "Yetkili" : senderName)},"
             : $"Merhaba {(string.IsNullOrWhiteSpace(senderName) ? "[AD_SOYAD]" : senderName)},";
         sb.AppendLine(greeting);
         sb.AppendLine();
-        sb.AppendLine("Üniversitemize iletmiş olduğunuz başvurunuz / sorunuz incelenmiştir.");
+        sb.AppendLine("İletmiş olduğunuz e-posta ve ekleri incelenmiştir.");
         sb.AppendLine();
 
         if (!string.IsNullOrWhiteSpace(existingAnswer))
@@ -275,9 +277,7 @@ KESİN KURALLAR:
             sb.AppendLine();
         }
 
-        sb.AppendLine("Bilgilerinize sunar, iyi çalışmalar dileriz.");
-        sb.AppendLine();
-        sb.AppendLine(signature);
+        sb.AppendLine("Bilgilerinize sunar, iyi çalışmalar dilerim.");
 
         return new EmailDraftDto
         {
@@ -285,7 +285,7 @@ KESİN KURALLAR:
             Body = sb.ToString().Trim(),
             Category = category,
             ModeLabel = "Dahili Şablon Motoru",
-            Citations = topChunks.Take(4).ToList(),
+            Citations = DeduplicateCitations(topChunks).Take(4).ToList(),
             Quota = GetCurrentQuota()
         };
     }
@@ -452,11 +452,23 @@ KESİN KURALLAR:
             AnswerMarkdown = sb.ToString().Trim(),
             ModeUsed = "local",
             ModeLabel = "Dahili Motor",
-            Citations = topChunks.Take(5).ToList(),
+            Citations = DeduplicateCitations(topChunks).Take(5).ToList(),
             RelatedDates = calendarMatches,
             FollowUps = GenerateFollowUps(question, topChunks),
-            SuggestNotebookLm = topChunks.Count == 0
+            SuggestNotebookLm = false
         };
+    }
+
+    private static List<CitationDto> DeduplicateCitations(IEnumerable<CitationDto> raw)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var list = new List<CitationDto>();
+        foreach (var c in raw)
+        {
+            var key = c.FileType == "PDF" ? $"{c.DocId}:p{c.Page}" : c.DocId;
+            if (seen.Add(key)) list.Add(c);
+        }
+        return list;
     }
 
     private static string ExtractRelevantSentences(string chunkText, List<string> queryTerms, int maxChars)

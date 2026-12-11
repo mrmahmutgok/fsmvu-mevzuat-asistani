@@ -301,24 +301,26 @@ def strip_html(raw: str) -> str:
 
 def seed_live_announcements() -> None:
     """Seed latest live ogrenci.fsm.edu.tr + www.fsm.edu.tr announcements into PrebuiltData."""
-    seen: set[str] = set()
+    seen_paths: set[str] = set()
+    seen_titles: set[str] = set()
     discovered: list[tuple[str, str, str]] = []
 
     for base_url, board, limit in [
         ("https://ogrenci.fsm.edu.tr/", "Öğrenci İşleri", 15),
-        ("https://www.fsm.edu.tr/", "FSMVÜ Genel", 8),
+        ("https://www.fsm.edu.tr/", "FSMVÜ Genel", 10),
     ]:
         try:
             page = fetch_url_text(base_url)
             added = 0
             for href, inner in re.findall(r'<a[^>]+href=["\']([^"\']*\/duyuru\/[^"\']+)["\'][^>]*>(.*?)</a>', page, re.I | re.S):
                 full_url = urllib.parse.urljoin(base_url, html_lib.unescape(href).strip()).split("?")[0]
-                if full_url in seen:
-                    continue
-                seen.add(full_url)
+                path_key = urllib.parse.urlparse(full_url).path.rstrip("/").lower()
                 title = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html_lib.unescape(inner))).strip()
-                if len(title) < 6:
+                title_key = title.lower()
+                if len(title) < 6 or path_key in seen_paths or title_key in seen_titles:
                     continue
+                seen_paths.add(path_key)
+                seen_titles.add(title_key)
                 discovered.append((full_url, title, board))
                 added += 1
                 if added >= limit:

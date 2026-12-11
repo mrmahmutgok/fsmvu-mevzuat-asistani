@@ -216,14 +216,11 @@ public sealed class MainForm : Form
         var mCal = new ToolStripMenuItem("2026–2027 Akademik Takvim");
         mCal.Click += (_, _) => NavigateUiTab("takvim");
 
-        var mKvkk = new ToolStripMenuItem("KVKK Kişisel Veri Gizle (XXXXX)");
+        var mKvkk = new ToolStripMenuItem("KVKK Kişisel Veri Gizle");
         mKvkk.Click += (_, _) => NavigateUiTab("kvkk");
 
-        var mNbCorp = new ToolStripMenuItem($"NotebookLM — Kurumsal ({_settings.Current.CorporateAccountHint})");
-        mNbCorp.Click += (_, _) => _notebook.LaunchNotebookSession("corporate");
-
-        var mNbPers = new ToolStripMenuItem("NotebookLM — Kişisel Gmail");
-        mNbPers.Click += (_, _) => _notebook.LaunchNotebookSession("personal");
+        var mWebMail = new ToolStripMenuItem("FSMVÜ Mail (@fsm.edu.tr)");
+        mWebMail.Click += (_, _) => _notebook.LaunchNotebookSession("mail");
 
         var mExit = new ToolStripMenuItem("Uygulamadan Tamamen Çık");
         mExit.Click += (_, _) =>
@@ -242,8 +239,7 @@ public sealed class MainForm : Form
         menu.Items.Add(mCal);
         menu.Items.Add(mKvkk);
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(mNbCorp);
-        menu.Items.Add(mNbPers);
+        menu.Items.Add(mWebMail);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(mExit);
 
@@ -394,6 +390,13 @@ public sealed class MainForm : Form
                 "installUpdate" => await HandleInstallUpdateAsync(payload),
                 "testMailConnection" => await HandleTestMailAsync(payload),
                 "fetchInbox" => await HandleFetchInboxAsync(payload),
+                "openMailAttachment" => await HandleOpenMailAttachmentAsync(payload),
+                "saveMailAttachment" => await HandleSaveMailAttachmentAsync(payload),
+                "setMailReadFlag" => await HandleSetMailReadFlagAsync(payload),
+                "detectMailSignature" => await HandleDetectMailSignatureAsync(),
+                "pickSignatureImage" => HandlePickSignatureImage(),
+                "saveSignatures" => HandleSaveSignatures(payload),
+                "pickOutboundAttachments" => HandlePickOutboundAttachments(),
                 "sendApprovedEmail" => await HandleSendApprovedEmailAsync(payload),
                 "importFilesDialog" => HandleImportFilesDialog(payload?["category"]?.GetValue<string>() ?? "Kullanıcı Kaynakları"),
                 "importFolderDialog" => HandleImportFolderDialog(payload?["category"]?.GetValue<string>() ?? "Kullanıcı Kaynakları"),
@@ -484,7 +487,8 @@ public sealed class MainForm : Form
                 ImapPort = cfg.ImapPort,
                 SmtpHost = cfg.SmtpHost,
                 SmtpPort = cfg.SmtpPort,
-                MailSignature = cfg.MailSignature,
+                DefaultSignatureId = cfg.DefaultSignatureId,
+                Signatures = cfg.Signatures,
                 AutoSyncAnnouncements = cfg.AutoSyncAnnouncements,
                 AutoCheckUpdates = cfg.AutoCheckUpdates,
                 GithubRepo = cfg.GithubRepo
@@ -558,7 +562,16 @@ public sealed class MainForm : Form
         var sender = payload?["senderName"]?.GetValue<string>() ?? "";
         var tone = payload?["tone"]?.GetValue<string>() ?? "ogrenci";
         var existing = payload?["existingAnswer"]?.GetValue<string>();
-        return await Task.Run(() => _chat.DraftEmailReplyAsync(subj, body, sender, tone, existing));
+        var folderKey = payload?["folderKey"]?.GetValue<string>() ?? "inbox";
+        var uidStr = payload?["uid"]?.GetValue<string>() ?? "";
+
+        string? attText = null;
+        if (uint.TryParse(uidStr, out uint uid) && uid > 0)
+        {
+            attText = await _email.ExtractAttachmentsTextForAiAsync(folderKey, uid);
+        }
+
+        return await Task.Run(() => _chat.DraftEmailReplyAsync(subj, body, sender, tone, existing, attText));
     }
 
     private async Task<object> HandleSyncAnnouncementsAsync()
@@ -580,18 +593,124 @@ public sealed class MainForm : Form
 
     private async Task<object> HandleFetchInboxAsync(JsonObject? payload)
     {
-        int limit = payload?["limit"]?.GetValue<int>() ?? 30;
-        var (ok, messages, message) = await _email.FetchInboxAsync(limit);
-        return new { ok, messages, message };
+        int limit = payload?["limit"]?.GetValue<int>() ?? 35;
+        string folderKey = payload?["folderKey"]?.GetValue<string>() ?? "inbox";
+        var (ok, messages, message) = await _email.FetchFolderAsync(folderKey, limit);
+        return new { ok, messages, message, folderKey };
+    }
+
+    private async Task<object> HandleOpenMailAttachmentAsync(JsonObject? payload)
+    {
+        var folderKey = payload?["folderKey"]?.GetValue<string>() ?? "inbox";
+        var uid = uint.TryParse(payload?["uid"]?.GetValue<string>(), out var u) ? u : 0;
+        var attIdx = payload?["index"]?.GetValue<int>() ?? 0;
+
+        var (ok, localPath, fileName, message) = await _email.DownloadAttachmentAsync(folderKey, uid, attIdx);
+        if (ok && !string.IsNullOrWhiteSpace(localPath) && File.Exists(localPath))
+        {
+            Process.Start(new ProcessStartInfo(localPath) { UseShellExecute = true });
+            return new { ok = true, message = $"Açıldı: {fileName}", localPath };
+        }
+        return new { ok = false, message };
+    }
+
+    private async Task<object> HandleSaveMailAttachmentAsync(JsonObject? payload)
+    {
+        var folderKey = payload?["folderKey"]?.GetValue<string>() ?? "inbox";
+        var uid = uint.TryParse(payload?["uid"]?.GetValue<string>(), out var u) ? u : 0;
+        var attIdx = payload?["index"]?.GetValue<int>() ?? 0;
+        var suggested = payload?["fileName"]?.GetValue<string>() ?? "ek_dosya";
+
+        using var dlg = new SaveFileDialog
+        {
+            Title = "E-Posta Ekini Kaydet",
+            FileName = suggested,
+            Filter = "Tüm Dosyalar (*.*)|*.*"
+        };
+        if (dlg.ShowDialog(this) != DialogResult.OK) return new { cancelled = true };
+
+        var (ok, _, fileName, message) = await _email.DownloadAttachmentAsync(folderKey, uid, attIdx, dlg.FileName);
+        return new { cancelled = false, ok, message = ok ? $"Kaydedildi: {fileName}" : message };
+    }
+
+    private async Task<object> HandleSetMailReadFlagAsync(JsonObject? payload)
+    {
+        var folderKey = payload?["folderKey"]?.GetValue<string>() ?? "inbox";
+        var uid = uint.TryParse(payload?["uid"]?.GetValue<string>(), out var u) ? u : 0;
+        var markAsRead = payload?["markAsRead"]?.GetValue<bool>() ?? true;
+        var (ok, message) = await _email.SetReadFlagAsync(folderKey, uid, markAsRead);
+        return new { ok, message };
+    }
+
+    private async Task<object> HandleDetectMailSignatureAsync()
+    {
+        var (ok, detectedText, message) = await _email.DetectSignatureFromSentAsync();
+        return new { ok, detectedText, message };
+    }
+
+    private object HandlePickSignatureImage()
+    {
+        using var dlg = new OpenFileDialog
+        {
+            Title = "Kurumsal E-Posta İmza Görseli Seçin",
+            Filter = "Görsel Dosyaları (*.png;*.jpg;*.jpeg;*.gif)|*.png;*.jpg;*.jpeg;*.gif"
+        };
+        if (dlg.ShowDialog(this) != DialogResult.OK) return new { cancelled = true };
+
+        var safeName = $"sig_{DateTime.Now:yyyyMMddHHmmss}_{Path.GetFileName(dlg.FileName)}";
+        var dest = Path.Combine(_settings.SignaturesDir, safeName);
+        File.Copy(dlg.FileName, dest, overwrite: true);
+        return new { cancelled = false, ok = true, imagePath = dest, fileName = Path.GetFileName(dlg.FileName) };
+    }
+
+    private object HandleSaveSignatures(JsonObject? payload)
+    {
+        if (payload is null) return new { ok = false };
+        var cfg = _settings.Current;
+        if (payload["signatures"] is JsonArray arr)
+        {
+            cfg.Signatures = JsonSerializer.Deserialize<List<EmailSignatureItem>>(arr.ToJsonString(), JsonOpts) ?? new();
+        }
+        if (payload["defaultSignatureId"] is not null)
+        {
+            cfg.DefaultSignatureId = payload["defaultSignatureId"]!.GetValue<string>();
+        }
+        _settings.Save(cfg);
+        return new { ok = true, bootstrap = BuildBootstrapPayload() };
+    }
+
+    private object HandlePickOutboundAttachments()
+    {
+        using var dlg = new OpenFileDialog
+        {
+            Title = "E-Postaya Eklenecek Dosyaları Seçin",
+            Filter = "Tüm Dosyalar (*.*)|*.*|Belgeler (*.pdf;*.docx;*.xlsx;*.pptx)|*.pdf;*.docx;*.xlsx;*.pptx",
+            Multiselect = true
+        };
+        if (dlg.ShowDialog(this) != DialogResult.OK) return new { cancelled = true };
+        var files = dlg.FileNames.Select(f => new
+        {
+            path = f,
+            name = Path.GetFileName(f),
+            sizeBytes = new FileInfo(f).Length
+        }).ToList();
+        return new { cancelled = false, files };
     }
 
     private async Task<object> HandleSendApprovedEmailAsync(JsonObject? payload)
     {
         var to = payload?["to"]?.GetValue<string>() ?? "";
+        var cc = payload?["cc"]?.GetValue<string>();
         var subject = payload?["subject"]?.GetValue<string>() ?? "";
         var body = payload?["body"]?.GetValue<string>() ?? "";
+        var sigId = payload?["signatureId"]?.GetValue<string>();
         var inReplyTo = payload?["inReplyTo"]?.GetValue<string>();
-        var (ok, message) = await _email.SendApprovedReplyAsync(to, subject, body, inReplyTo);
+        List<string>? atts = null;
+        if (payload?["attachments"] is JsonArray arr)
+        {
+            atts = arr.Select(x => x?.GetValue<string>() ?? "").Where(x => !string.IsNullOrWhiteSpace(x)).ToList();
+        }
+        var (ok, message) = await _email.SendApprovedReplyAsync(to, cc, subject, body, sigId, atts, inReplyTo);
         return new { ok, message };
     }
 
@@ -767,7 +886,6 @@ public sealed class MainForm : Form
         if (payload["imapPort"] is not null) cfg.ImapPort = payload["imapPort"]!.GetValue<int>();
         if (payload["smtpHost"] is not null) cfg.SmtpHost = payload["smtpHost"]!.GetValue<string>().Trim();
         if (payload["smtpPort"] is not null) cfg.SmtpPort = payload["smtpPort"]!.GetValue<int>();
-        if (payload["mailSignature"] is not null) cfg.MailSignature = payload["mailSignature"]!.GetValue<string>();
 
         if (payload["clearApiKey"]?.GetValue<bool>() == true)
             _settings.SetApiKey("");

@@ -15,6 +15,7 @@ public sealed class SettingsService
 
     public string AppDataDir { get; }
     public string UserSourcesDir { get; }
+    public string SignaturesDir { get; }
     public string ProfilesDir { get; }
     public string WebViewCacheDir { get; }
     private readonly string _settingsPath;
@@ -28,12 +29,14 @@ public sealed class SettingsService
             "FSMVU_Mevzuat_Asistani"
         );
         UserSourcesDir = Path.Combine(AppDataDir, "UserSources");
+        SignaturesDir = Path.Combine(AppDataDir, "Signatures");
         ProfilesDir = Path.Combine(AppDataDir, "Oturumlar");
         WebViewCacheDir = Path.Combine(AppDataDir, "WebView2Cache");
         _settingsPath = Path.Combine(AppDataDir, "settings.json");
 
         Directory.CreateDirectory(AppDataDir);
         Directory.CreateDirectory(UserSourcesDir);
+        Directory.CreateDirectory(SignaturesDir);
         Directory.CreateDirectory(ProfilesDir);
         Directory.CreateDirectory(WebViewCacheDir);
 
@@ -78,10 +81,7 @@ public sealed class SettingsService
                     if (loaded.ImapPort <= 0) loaded.ImapPort = 993;
                     if (string.IsNullOrWhiteSpace(loaded.SmtpHost)) loaded.SmtpHost = "smtp.gmail.com";
                     if (loaded.SmtpPort <= 0) loaded.SmtpPort = 587;
-                    if (string.IsNullOrWhiteSpace(loaded.MailSignature))
-                    {
-                        loaded.MailSignature = new AppSettings().MailSignature;
-                    }
+                    loaded.Signatures ??= new List<EmailSignatureItem>();
                     if (string.IsNullOrWhiteSpace(loaded.GithubRepo))
                     {
                         loaded.GithubRepo = UpdateService.DefaultRepo;

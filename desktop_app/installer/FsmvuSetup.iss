@@ -52,7 +52,6 @@ Name: "startupicon"; Description: "Windows açıldığında sistem tepsisinde (g
 [Files]
 Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#ProjectRoot}\01_NotDefteri_Kaynaklari\*"; DestDir: "{app}\Sources"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "{#ProjectRoot}\03_NotebookLM_Yuklemeye_Hazir\*"; DestDir: "{app}\NotebookLM_Hazir"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "prereqs\MicrosoftEdgeWebview2Setup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: NeedsWebView2Runtime
 
 [Icons]

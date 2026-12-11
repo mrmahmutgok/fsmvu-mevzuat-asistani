@@ -276,6 +276,24 @@ html, body {
 .mail-conn-pill { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: #F1F5F9; color: var(--fsm-muted); }
 .mail-conn-pill.connected { background: var(--fsm-green-soft); color: var(--fsm-green); }
 
+.mail-folder-tabs { display: inline-flex; gap: 4px; background: var(--bg-page); padding: 3px; border-radius: 10px; border: 1px solid var(--border); }
+.folder-tab { border: none; background: transparent; padding: 5px 10px; border-radius: 8px; font-size: 12px; font-weight: 700; color: var(--fsm-muted); cursor: pointer; font-family: var(--font-body); }
+.folder-tab.active { background: #FFFFFF; color: var(--fsm-teal-dk); box-shadow: 0 2px 6px rgba(0,0,0,0.06); }
+
+.att-box { background: #F0F8FA; border: 1px solid #C7E3EC; border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; }
+.att-box-title { font-size: 11.5px; font-weight: 800; color: var(--fsm-teal-dk); margin-bottom: 7px; }
+.att-chips-row { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+.att-chip {
+  display: inline-flex; align-items: center; gap: 7px; background: #FFFFFF; border: 1px solid #B7DCE6;
+  border-radius: 10px; padding: 6px 10px; font-size: 12px; font-weight: 600; color: var(--fsm-navy);
+}
+.att-ext { font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 5px; background: var(--fsm-teal); color: #FFFFFF; }
+.att-ext.xlsx, .att-ext.xls { background: #1E7E34; }
+.att-ext.docx, .att-ext.doc { background: #1D4ED8; }
+.att-ext.pdf { background: var(--fsm-red); }
+.mail-html-frame { width: 100%; min-height: 240px; max-height: 420px; border: 1px solid var(--border); border-radius: 12px; background: #FFFFFF; }
+.sig-row-badge { font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: var(--fsm-green-soft); color: var(--fsm-green); }
+
 .mail-setup-drawer { padding: 14px 20px; background: #F8FAFC; border-bottom: 1px solid var(--border); }
 .mail-setup-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 
