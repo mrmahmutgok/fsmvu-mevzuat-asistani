@@ -1,0 +1,32 @@
+# Build outputs & binaries (Setup EXEs belong in GitHub Releases Assets, never in git history!)
+desktop_app/bin/
+desktop_app/obj/
+desktop_app/installer/prereqs/
+Kurulum_Paketi/
+*.exe
+*.dll
+*.pdb
+*.nupkg
+*.user
+*.suo
+.vs/
+
+# Python caches
+__pycache__/
+*.pyc
+.venv/
+
+# OS & temporary artifacts
+Thumbs.db
+desktop.ini
+*.log
+*.tmp
+
+# Local user secrets (always stored in %LOCALAPPDATA%, never committed)
+settings.json
+usage_quota.json
+user_corpus.json
+announcements_cache.json
+.env
+*.key
+*.pfx

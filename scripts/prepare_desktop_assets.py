@@ -1,0 +1,392 @@
+"""Prepare v2.0 desktop application assets, multi-resolution Windows .ico,
+Inno Setup wizard bitmaps, clean pre-indexed chunked RAG corpus (stripped of
+markdown/header noise), clean 2026-2027 calendar, and seeded live FSMVU announcements.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import html as html_lib
+import json
+import re
+import shutil
+import urllib.parse
+import urllib.request
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from PIL import Image, ImageDraw
+from pypdf import PdfReader
+
+ROOT = Path(__file__).resolve().parent.parent
+PORTAL_LOGO = ROOT / "portal" / "assets" / "fsmvu-logo.png"
+INVENTORY_PATH = ROOT / "00_envanter" / "kaynak_envanteri.json"
+CALENDAR_PATH = ROOT / "data" / "akademik_takvim_2026_2027.json"
+SOURCES_ROOT = ROOT / "01_NotDefteri_Kaynaklari"
+
+DESKTOP_ROOT = ROOT / "desktop_app"
+ASSETS_DIR = DESKTOP_ROOT / "Assets"
+WWWROOT_ASSETS = DESKTOP_ROOT / "wwwroot" / "assets"
+INSTALLER_DIR = DESKTOP_ROOT / "installer"
+PREBUILT_DIR = DESKTOP_ROOT / "PrebuiltData"
+
+ARTICLE_RE = re.compile(
+    r"(?:^|\n)\s*((?:MADDE|Madde|GEÇİCİ MADDE|Geçici Madde|EK MADDE|Ek Madde)\s+\d+[^\n]{0,90})",
+    re.MULTILINE,
+)
+
+
+def clean_extracted_text(text: str) -> str:
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    text = text.replace("/i.dot", "i").replace("\u00a0", " ")
+    text = re.sub(r"[ \t]+", " ", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
+
+
+def make_clean_card_summary(raw_text: str, title: str) -> str:
+    """Produce a clean, human-readable card preview free of Markdown/URL/PDF header clutter."""
+    lines = [ln.strip() for ln in raw_text.splitlines() if ln.strip()]
+    cleaned_lines: list[str] = []
+
+    for ln in lines:
+        # Skip markdown headers, horizontal rules, and metadata bullet lines
+        if ln.startswith("#") or ln.startswith("---"):
+            continue
+        if re.match(r"^[-*]\s*\*\*(?:Resmî|Kaynak|Mevzuat|İndirme|Kategori|URL)", ln, re.IGNORECASE):
+            continue
+        # Strip inline markdown formatting
+        ln = re.sub(r"\*\*([^*]+)\*\*", r"\1", ln)
+        ln = re.sub(r"https?://\S+", "", ln)
+        # Strip PDF page counter & Senate/Board header prefixes
+        ln = re.sub(r"^(?:Sayfa\s*)?\d+\s*/\s*\d+\s*", "", ln, flags=re.IGNORECASE)
+        ln = re.sub(
+            r"^(?:Senato|Mütevelli Heyet)\s+Karar\s+Tarih\s+ve\s+Sayısı\s*:\s*[^\n]{0,60}",
+            "",
+            ln,
+            flags=re.IGNORECASE,
+        )
+        ln = re.sub(r"\s+", " ", ln).strip()
+        if len(ln) < 12:
+            continue
+        cleaned_lines.append(ln)
+        if sum(len(x) for x in cleaned_lines) > 550:
+            break
+
+    joined = " ".join(cleaned_lines)
+    # Try to jump directly to "Amaç" or "MADDE 1" if preceded by all-caps title boilerplate
+    m_purpose = re.search(r"(?:Bu\s+(?:Yönetmeliğin|Yönergenin|Esasların|Kılavuzun)\s+amacı|MADDE\s*1\s*[-–:])", joined, re.IGNORECASE)
+    if m_purpose and m_purpose.start() < 280:
+        joined = joined[m_purpose.start() :]
+
+    joined = re.sub(r"\s+", " ", joined).strip()
+    if len(joined) > 260:
+        joined = joined[:260].rsplit(" ", 1)[0].strip() + "…"
+    return joined or f"{title} — Resmî FSMVÜ mevzuat ve prosedür belgesi."
+
+
+def generate_icons_and_bitmaps() -> None:
+    ASSETS_DIR.mkdir(parents=True, exist_ok=True)
+    WWWROOT_ASSETS.mkdir(parents=True, exist_ok=True)
+    INSTALLER_DIR.mkdir(parents=True, exist_ok=True)
+
+    shutil.copy2(PORTAL_LOGO, ASSETS_DIR / "fsmvu-logo.png")
+    shutil.copy2(PORTAL_LOGO, WWWROOT_ASSETS / "fsmvu-logo.png")
+
+    logo = Image.open(PORTAL_LOGO).convert("RGBA")
+    ico_sizes = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
+    logo.save(ASSETS_DIR / "fsmvu.ico", format="ICO", sizes=ico_sizes)
+
+    small_bg = Image.new("RGB", (55, 58), (255, 255, 255))
+    small_logo = logo.resize((50, 50), Image.Resampling.LANCZOS)
+    small_bg.paste(small_logo, (2, 4), small_logo)
+    small_bg.save(INSTALLER_DIR / "wizard_small.bmp", format="BMP")
+
+    w, h = 164, 314
+    sidebar = Image.new("RGB", (w, h), (0, 101, 128))
+    draw = ImageDraw.Draw(sidebar)
+    top_rgb, mid_rgb, bot_rgb = (14, 119, 146), (0, 101, 128), (2, 20, 28)
+    for y in range(h):
+        t = y / max(1, h - 1)
+        if t < 0.45:
+            k = t / 0.45
+            c = tuple(int(top_rgb[i] + (mid_rgb[i] - top_rgb[i]) * k) for i in range(3))
+        else:
+            k = (t - 0.45) / 0.55
+            c = tuple(int(mid_rgb[i] + (bot_rgb[i] - mid_rgb[i]) * k) for i in range(3))
+        draw.line([(0, y), (w, y)], fill=c)
+
+    draw.rectangle([(0, h - 10), (w, h - 6)], fill=(252, 209, 125))
+    draw.rectangle([(0, h - 6), (w, h)], fill=(245, 51, 63))
+
+    disc_size = 114
+    disc_x, disc_y = (w - disc_size) // 2, 48
+    draw.ellipse([(disc_x - 3, disc_y - 3), (disc_x + disc_size + 3, disc_y + disc_size + 3)], fill=(255, 255, 255))
+    sidebar.paste(logo.resize((disc_size, disc_size), Image.Resampling.LANCZOS), (disc_x, disc_y), logo.resize((disc_size, disc_size), Image.Resampling.LANCZOS))
+    sidebar.save(INSTALLER_DIR / "wizard_sidebar.bmp", format="BMP")
+    print("[OK] Generated icons and installer graphics")
+
+
+def chunk_text(text: str, page_num: int, max_chars: int = 900, overlap: int = 160) -> list[dict[str, Any]]:
+    chunks: list[dict[str, Any]] = []
+    if not text:
+        return chunks
+
+    paragraphs = [p.strip() for p in re.split(r"\n{2,}", text) if p.strip()]
+    buf, current_heading = "", ""
+
+    def flush(content: str, heading: str) -> None:
+        cleaned = content.strip()
+        if len(cleaned) >= 40:
+            chunks.append({"page": page_num, "heading": heading[:120], "text": cleaned})
+
+    for para in paragraphs:
+        m = ARTICLE_RE.search(para)
+        if m:
+            current_heading = m.group(1).strip()
+        elif para.startswith("#"):
+            current_heading = para.lstrip("#").strip()[:120]
+
+        if len(buf) + len(para) + 2 <= max_chars:
+            buf = f"{buf}\n\n{para}" if buf else para
+        else:
+            if buf:
+                flush(buf, current_heading)
+                tail = buf[-overlap:] if len(buf) > overlap else buf
+                buf = f"{tail}\n\n{para}"
+            else:
+                buf = para
+            while len(buf) > max_chars + 200:
+                cut = buf.rfind(" ", 0, max_chars)
+                if cut < max_chars // 2:
+                    cut = max_chars
+                flush(buf[:cut], current_heading)
+                buf = buf[max(0, cut - overlap) :].strip()
+
+    if buf:
+        flush(buf, current_heading)
+    return chunks
+
+
+def build_preindexed_corpus() -> None:
+    PREBUILT_DIR.mkdir(parents=True, exist_ok=True)
+    inventory = json.loads(INVENTORY_PATH.read_text(encoding="utf-8"))
+    calendar = json.loads(CALENDAR_PATH.read_text(encoding="utf-8"))
+
+    # Remove legacy 2026/2027 typo warning (user fixed it on official calendar)
+    calendar["known_notice"] = ""
+    for ev in calendar.get("events", []):
+        ev["has_typo_warning"] = False
+        ev["warning_note"] = ""
+    CALENDAR_PATH.write_text(json.dumps(calendar, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    documents: list[dict[str, Any]] = []
+    all_chunks: list[dict[str, Any]] = []
+    faqs: list[dict[str, str]] = []
+
+    items = inventory.get("items", []) if isinstance(inventory, dict) else inventory
+    for idx, item in enumerate(items, start=1):
+        rel_path = item.get("file") or item.get("relative_path") or ""
+        rel_path_norm = rel_path.replace("\\", "/")
+        abs_path = ROOT / rel_path_norm if rel_path_norm else Path()
+        if not rel_path_norm or not abs_path.is_file():
+            continue
+
+        doc_id = item.get("id") or f"official_{idx:03d}"
+        ext = abs_path.suffix.lower()
+        title = item.get("title") or abs_path.stem
+        category = item.get("category_label") or item.get("category") or "Genel"
+        url = item.get("source_url") or ""
+        notebook_name = item.get("ready_file") or abs_path.name
+
+        try:
+            bundled_rel = abs_path.relative_to(SOURCES_ROOT).as_posix()
+        except ValueError:
+            bundled_rel = abs_path.name
+
+        doc_chunks: list[dict[str, Any]] = []
+        page_count = 1
+        raw_full = ""
+
+        if ext == ".pdf":
+            reader = PdfReader(str(abs_path))
+            page_count = len(reader.pages)
+            parts: list[str] = []
+            for p_idx, page in enumerate(reader.pages, start=1):
+                raw = clean_extracted_text(page.extract_text() or "")
+                if raw:
+                    parts.append(raw)
+                    doc_chunks.extend(chunk_text(raw, p_idx))
+            raw_full = "\n".join(parts)
+        else:
+            raw_full = clean_extracted_text(abs_path.read_text(encoding="utf-8", errors="ignore"))
+            doc_chunks.extend(chunk_text(raw_full, 1))
+            if "sikca_sorulan_sorular" in abs_path.name.lower():
+                blocks = re.split(r"\n#{2,3}\s+", raw_full)
+                for block in blocks[1:]:
+                    lines = [ln.strip() for ln in block.splitlines() if ln.strip()]
+                    if len(lines) >= 2:
+                        q = re.sub(r"^\d+\.\s*", "", lines[0]).strip()
+                        a = " ".join(lines[1:]).strip()
+                        faqs.append({"question": q, "answer": a, "docId": doc_id})
+
+        summary = make_clean_card_summary(raw_full, title)
+
+        documents.append(
+            {
+                "id": doc_id,
+                "title": title,
+                "category": category,
+                "fileType": ext.lstrip(".").upper(),
+                "relativePath": bundled_rel,
+                "notebookFilename": notebook_name,
+                "sourceUrl": url,
+                "sizeBytes": abs_path.stat().st_size,
+                "pageCount": page_count,
+                "chunkCount": len(doc_chunks),
+                "isUserAdded": False,
+                "isAnnouncement": False,
+                "addedAt": datetime.now().strftime("%Y-%m-%d"),
+                "summary": summary,
+            }
+        )
+
+        for c_idx, ch in enumerate(doc_chunks, start=1):
+            all_chunks.append(
+                {
+                    "id": f"{doc_id}_c{c_idx:04d}",
+                    "docId": doc_id,
+                    "docTitle": title,
+                    "category": category,
+                    "fileType": ext.lstrip(".").upper(),
+                    "relativePath": bundled_rel,
+                    "sourceUrl": url,
+                    "isUserAdded": False,
+                    "isAnnouncement": False,
+                    "page": ch["page"],
+                    "heading": ch["heading"],
+                    "text": ch["text"],
+                }
+            )
+
+    corpus = {
+        "version": "2.0.0",
+        "generatedAt": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "documentCount": len(documents),
+        "chunkCount": len(all_chunks),
+        "faqCount": len(faqs),
+        "documents": documents,
+        "chunks": all_chunks,
+        "faqs": faqs,
+    }
+
+    (PREBUILT_DIR / "preindexed_corpus.json").write_text(json.dumps(corpus, ensure_ascii=False), encoding="utf-8")
+    (PREBUILT_DIR / "akademik_takvim_2026_2027.json").write_text(json.dumps(calendar, ensure_ascii=False), encoding="utf-8")
+    print(f"[OK] Built clean v2.0 corpus: {len(documents)} docs, {len(all_chunks)} chunks, {len(faqs)} FAQs")
+
+
+def fetch_url_text(url: str) -> str:
+    req = urllib.request.Request(url, headers={"User-Agent": "FSMVU-Mevzuat-Asistani/2.0"})
+    with urllib.request.urlopen(req, timeout=18) as resp:
+        return resp.read().decode("utf-8", errors="ignore")
+
+
+def strip_html(raw: str) -> str:
+    s = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", raw, flags=re.IGNORECASE | re.DOTALL)
+    s = re.sub(r"<(br|p|div|li|tr|h[1-6])[^>]*>", "\n", s, flags=re.IGNORECASE)
+    s = re.sub(r"<[^>]+>", " ", s)
+    return clean_extracted_text(html_lib.unescape(s))
+
+
+def seed_live_announcements() -> None:
+    """Seed latest live ogrenci.fsm.edu.tr + www.fsm.edu.tr announcements into PrebuiltData."""
+    seen: set[str] = set()
+    discovered: list[tuple[str, str, str]] = []
+
+    for base_url, board, limit in [
+        ("https://ogrenci.fsm.edu.tr/", "Öğrenci İşleri", 15),
+        ("https://www.fsm.edu.tr/", "FSMVÜ Genel", 8),
+    ]:
+        try:
+            page = fetch_url_text(base_url)
+            added = 0
+            for href, inner in re.findall(r'<a[^>]+href=["\']([^"\']*\/duyuru\/[^"\']+)["\'][^>]*>(.*?)</a>', page, re.I | re.S):
+                full_url = urllib.parse.urljoin(base_url, html_lib.unescape(href).strip()).split("?")[0]
+                if full_url in seen:
+                    continue
+                seen.add(full_url)
+                title = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html_lib.unescape(inner))).strip()
+                if len(title) < 6:
+                    continue
+                discovered.append((full_url, title, board))
+                added += 1
+                if added >= limit:
+                    break
+        except Exception as exc:
+            print(f"[WARN] Could not crawl {base_url}: {exc}")
+
+    items: list[dict[str, Any]] = []
+    for url, fallback_title, board in discovered:
+        try:
+            detail = fetch_url_text(url)
+            t_m = re.search(r'class=["\'][^"\']*fsm-page-news-title[^"\']*["\'][^>]*>(.*?)</div>', detail, re.I | re.S)
+            title = re.sub(r"\s+", " ", strip_html(t_m.group(1))) if t_m else fallback_title
+
+            d_m = re.search(r'class=["\'][^"\']*fsm-page-news-date[^"\']*["\'][^>]*>(.*?)</div>', detail, re.I | re.S)
+            date_disp = re.sub(r"\s+", " ", strip_html(d_m.group(1))) if d_m else ""
+
+            iso_m = re.search(r"(20\d{2}-\d{2}-\d{2})", url)
+            date_iso = iso_m.group(1) if iso_m else datetime.now().strftime("%Y-%m-%d")
+            if not date_disp:
+                date_disp = date_iso
+
+            c_m = re.search(r'class=["\'][^"\']*fsm-page-news-category[^"\']*["\'][^>]*>(.*?)</div>', detail, re.I | re.S)
+            cat = re.sub(r"\s+", " ", strip_html(c_m.group(1))) if c_m else board
+
+            b_m = re.search(
+                r'class=["\'][^"\']*fsm-page-news-content[^"\']*["\'][^>]*>(.*?)</div>\s*(?:</div>|</section>)',
+                detail,
+                re.I | re.S,
+            )
+            body_html = b_m.group(1) if b_m else ""
+            pdfs = list(dict.fromkeys(urllib.parse.urljoin(url, html_lib.unescape(p)) for p in re.findall(r'href=["\']([^"\']+\.pdf[^"\']*)["\']', body_html, re.I)))
+
+            body_text = strip_html(body_html) or title
+            if pdfs:
+                names = [Path(urllib.parse.unquote(urllib.parse.urlparse(u).path)).name for u in pdfs]
+                body_text += "\n\nEkli Resmî PDF Belgeleri:\n- " + "\n- ".join(names)
+
+            summary = re.sub(r"\s+", " ", body_text).strip()
+            if len(summary) > 250:
+                summary = summary[:250].rsplit(" ", 1)[0] + "…"
+
+            ann_id = "ann_" + hashlib.sha256(url.encode("utf-8")).hexdigest()[:10]
+            items.append(
+                {
+                    "id": ann_id,
+                    "title": title,
+                    "dateDisplay": date_disp,
+                    "dateIso": date_iso,
+                    "sourceBoard": board,
+                    "category": cat or board,
+                    "url": url,
+                    "summary": summary,
+                    "content": body_text,
+                    "attachmentPdfUrls": pdfs,
+                    "fetchedAt": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                }
+            )
+        except Exception:
+            continue
+
+    items.sort(key=lambda x: x["dateIso"], reverse=True)
+    cache = {"lastSyncAt": datetime.now().strftime("%d.%m.%Y %H:%M"), "items": items}
+    (PREBUILT_DIR / "announcements_seed.json").write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+    print(f"[OK] Seeded {len(items)} live FSMVU announcements into announcements_seed.json")
+
+
+if __name__ == "__main__":
+    generate_icons_and_bitmaps()
+    build_preindexed_corpus()
+    seed_live_announcements()

@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FSMVÜ Öğrenci İşleri — Mevzuat, Prosedür ve Akademik Takvim Bilgi Portalı</title>
+  <meta name="description" content="Fatih Sultan Mehmet Vakıf Üniversitesi Öğrenci İşleri Direktörlüğü 0 TL ek masraflı, çevrimdışı çalışabilen resmî mevzuat, akademik takvim ve Gemini Not Defteri bilgi portalı." />
+  <link rel="icon" type="image/png" href="assets/fsmvu-logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Sticky Corporate Header -->
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="#genel" class="brand-lockup" id="brandHomeLink" aria-label="FSMVÜ Öğrenci İşleri Bilgi Portalı Ana Sayfa">
+        <img src="assets/fsmvu-logo.png" alt="FSMVÜ Resmî Logosu" class="brand-logo" />
+        <div class="brand-text">
+          <span class="brand-uni">Fatih Sultan Mehmet Vakıf Üniversitesi</span>
+          <span class="brand-title">Öğrenci İşleri Direktörlüğü</span>
+          <span class="brand-sub">Mevzuat, Prosedür ve Akademik Takvim Portalı</span>
+        </div>
+      </a>
+
+      <nav class="main-nav" id="mainNav" aria-label="Ana menü">
+        <button class="nav-tab active" data-tab="genel" type="button">
+          <span class="tab-dot"></span> Ana Sayfa &amp; Arama
+        </button>
+        <button class="nav-tab" data-tab="kutuphane" type="button">
+          Mevzuat Kütüphanesi
+        </button>
+        <button class="nav-tab" data-tab="takvim" type="button">
+          2026–2027 Takvim
+        </button>
+        <button class="nav-tab" data-tab="kvkk" type="button">
+          XXXXX Veri Gizle
+        </button>
+        <button class="nav-tab" data-tab="rehber" type="button">
+          NotebookLM &amp; Güncelleme
+        </button>
+      </nav>
+
+      <div class="header-actions">
+        <span class="status-pill" title="İnternet olmadan da bilgisayarda yerel olarak çalışır, ücretli servis gerektirmez">
+          Çevrimdışı Hazır · 0 TL
+        </span>
+        <button class="mobile-menu-btn" id="mobileMenuBtn" type="button" aria-label="Menüyü aç veya kapat" aria-expanded="false">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+            <line x1="3" y1="6" x2="21" y2="6" />
+            <line x1="3" y1="12" x2="21" y2="12" />
+            <line x1="3" y1="18" x2="21" y2="18" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Corporate Hero Section (Shown on Home tab, compact search stays accessible) -->
+  <section class="hero" id="heroSection">
+    <div class="container hero-grid">
+      <div>
+        <div class="hero-badge-row">
+          <span class="hero-badge gold">2026–2027 Eğitim-Öğretim Yılı</span>
+          <span class="hero-badge">100% Kamuya Açık Resmî Kaynak</span>
+          <span class="hero-badge">Sıfır Kişisel Veri (KVKK)</span>
+        </div>
+        <h1>Mevzuat, Prosedür ve Akademik Takvim Bilgi Merkezi</h1>
+        <p class="hero-desc">
+          FSMVÜ yönetmelikleri, yönergeleri, uygulama esasları, işlem kılavuzları ve 2026–2027 Akademik Takviminde
+          saniyeler içinde arama yapın; Gemini Not Defteri asistanıyla resmî dayanaklı yanıtlar alın.
+        </p>
+
+        <!-- Live Turkish Search -->
+        <div class="search-card" role="search">
+          <svg class="search-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <input
+            type="search"
+            id="globalSearchInput"
+            class="search-input"
+            placeholder="Yönetmelik, yönerge, kılavuz, takvim veya SSS içinde ara... (örn: bütünleme, ÇAP, kayıt dondurma, burs)"
+            autocomplete="off"
+            aria-label="Mevzuat ve prosedürlerde canlı arama"
+          />
+          <button type="button" id="clearSearchBtn" class="search-clear-btn">Temizle</button>
+        </div>
+
+        <div class="search-suggestions">
+          <span class="search-suggestions-label">Hızlı aramalar:</span>
+          <button type="button" class="chip-btn" data-search="bütünleme">Bütünleme</button>
+          <button type="button" class="chip-btn" data-search="çift anadal">Çift Anadal (ÇAP)</button>
+          <button type="button" class="chip-btn" data-search="kayıt dondurma">Kayıt Dondurma</button>
+          <button type="button" class="chip-btn" data-search="ek sınav">Azami Süre / Ek Sınav</button>
+          <button type="button" class="chip-btn" data-search="burs">Burslar</button>
+          <button type="button" class="chip-btn" data-search="tek ders">Tek Ders</button>
+          <button type="button" class="chip-btn" data-search="yaz okulu">Yaz Okulu</button>
+        </div>
+
+        <div class="hero-stats" id="heroStats">
+          <div class="hero-stat-box">
+            <div class="hero-stat-val" id="statPdfCount">-</div>
+            <div class="hero-stat-lbl">Aranabilir Resmî PDF</div>
+          </div>
+          <div class="hero-stat-box">
+            <div class="hero-stat-val" id="statMdCount">-</div>
+            <div class="hero-stat-lbl">Temiz Bilgi &amp; SSS</div>
+          </div>
+          <div class="hero-stat-box">
+            <div class="hero-stat-val" id="statCalCount">-</div>
+            <div class="hero-stat-lbl">2026–2027 Takvim Kaydı</div>
+          </div>
+          <div class="hero-stat-box">
+            <div class="hero-stat-val" id="statUpdated">-</div>
+            <div class="hero-stat-lbl">Son Doğrulama Tarihi</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Hero Right: Live Upcoming Critical Dates Panel -->
+      <aside class="hero-next-panel" aria-label="Yaklaşan kritik akademik tarihler">
+        <div>
+          <div class="hero-next-header">
+            <span class="hero-next-kicker">Sıradaki Kritik Tarihler</span>
+            <span class="hero-today-tag" id="heroTodayLabel">Bugün</span>
+          </div>
+          <div class="upcoming-mini-list" id="heroUpcomingList" style="margin-top: 14px;"></div>
+        </div>
+        <div class="hero-next-footer">
+          <button type="button" class="btn btn-red btn-sm" id="heroDownloadAllIcsBtn">
+            Tüm Takvimi İndir (.ics)
+          </button>
+          <button type="button" class="btn btn-glass btn-sm" data-goto-tab="takvim">
+            Tüm Takvimi Gör →
+          </button>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- Main Workspace -->
+  <main class="main-content">
+    <div class="container">
+      <!-- Live Search Results (Visible whenever user types a query) -->
+      <section class="search-results-wrap" id="searchResultsWrap" aria-live="polite">
+        <div class="search-results-card">
+          <div class="search-results-head">
+            <div>
+              <h2 class="section-h2" style="font-size: 22px;">
+                <span class="h2-light">ARAMA</span>
+                <span class="h2-bold">SONUÇLARI</span>
+              </h2>
+              <p class="section-sub" id="searchResultsMeta">Eşleşen resmî belgeler listeleniyor...</p>
+            </div>
+            <button type="button" class="btn btn-outline btn-sm" id="closeSearchResultsBtn">Aramayı Kapat</button>
+          </div>
+          <div class="search-result-list" id="searchResultList"></div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           TAB 1: ANA SAYFA & ARAMA
+           ================================================================ -->
+      <div class="tab-panel active" id="tab-genel">
+        <!-- Gemini Not Defteri (NotebookLM) Hero Launcher Card -->
+        <section class="section-block">
+          <div class="section-header">
+            <div>
+              <h2 class="section-h2">
+                <span class="h2-light">YAPAY ZEKÂYA SOR</span>
+                <span class="h2-bold">GEMİNİ NOT DEFTERİ</span>
+              </h2>
+              <p class="section-sub">
+                Yalnızca yüklü resmî FSMVÜ belgelerinden dayanak göstererek yanıt veren 0 TL'lik akıllı asistan.
+              </p>
+            </div>
+          </div>
+
+          <div class="ai-hero-card">
+            <div class="ai-hero-top">
+              <div class="ai-hero-info">
+                <div class="ai-kicker">Gemini Not Defteri (NotebookLM) · Halüsinasyonsuz Resmî Asistan</div>
+                <h3>Tek Tıkla Resmî Mevzuat Asistanını Başlat</h3>
+                <p>
+                  Aşağıdaki örnek sorulardan birine tıkladığınızda soru otomatik kopyalanır; ardından Gemini Not Defteri
+                  bağlantısını açıp yapıştırarak ilgili yönetmelik maddesiyle birlikte anında cevap alabilirsiniz.
+                </p>
+              </div>
+              <div class="ai-hero-controls">
+                <a href="https://notebooklm.google.com/" target="_blank" rel="noopener noreferrer" class="btn btn-red" id="openNotebookBtn">
+                  Gemini Not Defterini Aç ↗
+                </a>
+                <button type="button" class="btn btn-glass" id="toggleLinkConfigBtn">
+                  Paylaşım Linkini Ayarla
+                </button>
+              </div>
+            </div>
+
+            <!-- Configurable NotebookLM Share Link -->
+            <div class="ai-link-config" id="notebookLinkConfig" style="display: none;">
+              <label for="notebookUrlInput">Not Defteri Paylaşım Linki:</label>
+              <input
+                type="url"
+                id="notebookUrlInput"
+                class="ai-link-input"
+                placeholder="https://notebooklm.google.com/notebook/..."
+              />
+              <button type="button" class="btn btn-primary btn-sm" id="saveNotebookUrlBtn">Kaydet</button>
+              <button type="button" class="btn btn-outline btn-sm" id="resetNotebookUrlBtn">Varsayılana Dön</button>
+            </div>
+
+            <!-- 12 Ready Sample Prompts (Personel / Öğrenci tabs) -->
+            <div class="ai-prompts-body">
+              <div class="audience-switch">
+                <div class="segmented-control" role="tablist" aria-label="Hazır soru grubu">
+                  <button type="button" class="seg-btn active" data-audience="personel" role="tab" aria-selected="true">
+                    Personel İçin Örnek Sorular (6)
+                  </button>
+                  <button type="button" class="seg-btn" data-audience="ogrenci" role="tab" aria-selected="false">
+                    Öğrenci İçin Örnek Sorular (6)
+                  </button>
+                </div>
+                <span class="badge badge-teal">Tıklayınca soru panoya kopyalanır</span>
+              </div>
+              <div class="prompt-grid" id="promptGrid"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Quick Category Access Cards -->
+        <section class="section-block">
+          <div class="section-header">
+            <div>
+              <h2 class="section-h2">
+                <span class="h2-light">HIZLI ERİŞİM</span>
+                <span class="h2-bold">KATEGORİLER</span>
+              </h2>
+              <p class="section-sub">Tüm resmî PDF ve kılavuzlar bilgisayarda yerel olarak da açılabilir.</p>
+            </div>
+            <button type="button" class="btn btn-outline btn-sm" data-goto-tab="kutuphane">Tüm Kütüphaneyi Aç →</button>
+          </div>
+
+          <div class="doc-grid" id="homeQuickCards"></div>
+        </section>
+
+        <!-- Official FSMVÜ FAQ Accordion -->
+        <section class="section-block">
+          <div class="section-header">
+            <div>
+              <h2 class="section-h2">
+                <span class="h2-light">SIKÇA SORULAN</span>
+                <span class="h2-bold">SORULAR</span>
+              </h2>
+              <p class="section-sub">Resmî FSMVÜ web sitesinden derlenmiş doğrulanmış temel sorular.</p>
+            </div>
+          </div>
+          <div class="faq-list" id="faqList"></div>
+        </section>
+      </div>
+
+      <!-- ================================================================
+           TAB 2: MEVZUAT & KILAVUZ KÜTÜPHANESİ
+           ================================================================ -->
+      <div class="tab-panel" id="tab-kutuphane">
+        <div class="section-header">
+          <div>
+            <h2 class="section-h2">
+              <span class="h2-light">MEVZUAT &amp; KILAVUZ</span>
+              <span class="h2-bold">KÜTÜPHANESİ</span>
+            </h2>
+            <p class="section-sub">
+              Tüm resmî yönetmelikler, yönergeler, uygulama esasları ve işlem kılavuzları (yerel PDF + resmî kaynak bağlantısı).
+            </p>
+          </div>
+          <span class="badge badge-eco" id="libraryCountBadge">Yükleniyor...</span>
+        </div>
+
+        <div class="filter-bar">
+          <div class="filter-pills" id="categoryFilterPills"></div>
+          <input
+            type="search"
+            id="libraryFilterInput"
+            class="ai-link-input"
+            style="max-width: 340px;"
+            placeholder="Kütüphane içinde filtrele..."
+            aria-label="Kütüphane içinde filtrele"
+          />
+        </div>
+
+        <div class="doc-grid" id="libraryGrid"></div>
+      </div>
+
+      <!-- ================================================================
+           TAB 3: 2026–2027 AKADEMİK TAKVİM & GERİ SAYIM
+           ================================================================ -->
+      <div class="tab-panel" id="tab-takvim">
+        <div class="section-header">
+          <div>
+            <h2 class="section-h2">
+              <span class="h2-light">2026–2027</span>
+              <span class="h2-bold">AKADEMİK TAKVİM</span>
+            </h2>
+            <p class="section-sub" id="calendarSenateSub">Senato Karar Tarihi ve Sayısı: 30/07/2026-243/01</p>
+          </div>
+          <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-red btn-sm" id="downloadAllIcsBtn">
+              Tüm Takvimi İndir (.ics)
+            </button>
+            <button type="button" class="btn btn-primary btn-sm" id="downloadCriticalIcsBtn">
+              Yalnızca Kritik Tarihler (.ics)
+            </button>
+            <a href="https://ogrenci.fsm.edu.tr/Ogrenci-Isleri-Direktorlugu-Akademik-Takvim--2026-2027-Akademik-Takvim" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">
+              Resmî Sayfa ↗
+            </a>
+          </div>
+        </div>
+
+        <!-- Mandatory Warning Notice about 22-26 Şubat 2026/2027 2. Ek Sınav -->
+        <div class="warning-banner" role="alert">
+          <div class="warning-banner-icon" aria-hidden="true">!</div>
+          <div>
+            <strong>Önemli Doğrulama Uyarısı — 2. Ek Sınav Tarihi (Şubat 2027)</strong>
+            <p id="calendarKnownNotice">
+              2026–2027 Güz Yarıyılı Sonu Azami Süre 2. Ek Sınav tarihleri bazı yayın/çıktılarda sehven "22–26 Şubat 2026"
+              şeklinde geçebilmektedir; doğru uygulama tarihi <strong>22–26 Şubat 2027</strong>'dir.
+            </p>
+          </div>
+        </div>
+
+        <!-- Live Countdown Cards -->
+        <div class="countdown-grid" id="countdownGrid"></div>
+
+        <!-- Period & Category Filter -->
+        <div class="filter-bar">
+          <div class="filter-pills" id="calendarPeriodPills">
+            <button type="button" class="filter-pill active" data-period="ALL">Tüm Dönemler</button>
+            <button type="button" class="filter-pill" data-period="Genel / Güz Öncesi">Güz Öncesi</button>
+            <button type="button" class="filter-pill" data-period="Güz Yarıyılı">Güz Yarıyılı</button>
+            <button type="button" class="filter-pill" data-period="Bahar Yarıyılı">Bahar Yarıyılı</button>
+            <button type="button" class="filter-pill" data-period="Yaz Okulu">Yaz Okulu</button>
+          </div>
+          <label class="kvkk-check" style="background: #FFFFFF; padding: 8px 14px; border-radius: 9999px; border: 1px solid var(--border-subtle);">
+            <input type="checkbox" id="onlyUpcomingToggle" />
+            <span>Sadece bugünden sonraki tarihler</span>
+          </label>
+        </div>
+
+        <div class="calendar-table-wrap">
+          <div class="calendar-list" id="calendarList"></div>
+        </div>
+      </div>
+
+      <!-- ================================================================
+           TAB 4: PERSONEL İÇİN TEK TIKLA XXXXX KİŞİSEL VERİ GİZLE (KVKK)
+           ================================================================ -->
+      <div class="tab-panel" id="tab-kvkk">
+        <div class="section-header">
+          <div>
+            <h2 class="section-h2">
+              <span class="h2-light">KVKK GÜVENLİ PAYLAŞIM</span>
+              <span class="h2-bold">XXXXX VERİ GİZLE</span>
+            </h2>
+            <p class="section-sub">
+              Yapay zekâya soru sormadan veya ekip içi örnek paylaşmadan önce öğrenci dilekçe ve e-postalarındaki kişisel verileri tek tıkla gizleyin.
+            </p>
+          </div>
+        </div>
+
+        <div class="kvkk-banner">
+          <div>
+            <strong style="color: var(--fsm-eco-dk); display: block;">%100 Tarayıcı İçi (Çevrimdışı) İşlem — İnternete Veri Gönderilmez</strong>
+            <span style="font-size: 13.5px; color: var(--text-primary);">
+              Yapıştırdığınız metin yalnızca kendi bilgisayarınızın tarayıcı belleğinde temizlenir; hiçbir sunucuya veya dış servise iletilmez.
+            </span>
+          </div>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-outline btn-sm" id="kvkkSampleBtn">Örnek Metin Doldur</button>
+            <button type="button" class="btn btn-outline btn-sm" id="kvkkClearBtn">Temizle</button>
+          </div>
+        </div>
+
+        <div class="kvkk-options" style="margin-bottom: 18px;">
+          <label class="kvkk-check"><input type="checkbox" id="optTc" checked /> T.C. Kimlik No (11 hane)</label>
+          <label class="kvkk-check"><input type="checkbox" id="optPhone" checked /> Telefon Numaraları</label>
+          <label class="kvkk-check"><input type="checkbox" id="optEmail" checked /> E-posta Adresleri</label>
+          <label class="kvkk-check"><input type="checkbox" id="optStudentNo" checked /> Öğrenci / Okul No (8–10 hane)</label>
+          <label class="kvkk-check"><input type="checkbox" id="optIban" checked /> IBAN Bilgisi</label>
+          <label class="kvkk-check"><input type="checkbox" id="optLabeledName" checked /> "Ad Soyad / Öğrenci:" satırları</label>
+        </div>
+
+        <div class="kvkk-grid">
+          <div class="kvkk-pane">
+            <div style="display: flex; align-items: center; justify-content: space-between;">
+              <strong style="font-size: 15px; color: var(--fsm-navy);">1. Orijinal Metni Yapıştırın</strong>
+              <span class="badge badge-slate">Yalnızca yerel bellek</span>
+            </div>
+            <textarea
+              id="kvkkInput"
+              class="kvkk-textarea"
+              placeholder="Örn: Öğrenci Adı Soyadı: Ayşe Yılmaz, T.C. Kimlik No: 12345678901, Öğrenci No: 221401045, Tel: 0532 123 45 67, E-posta: ayse.yilmaz@stu.fsm.edu.tr — Bütünleme sınavı hakkı hakkında bilgi rica ederiz."
+            ></textarea>
+            <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+              <input
+                type="text"
+                id="kvkkExtraWords"
+                class="ai-link-input"
+                placeholder="Ek gizlenecek kelimeler (virgülle ayırın, örn: Ayşe Yılmaz, Mehmet Kaya)"
+              />
+              <button type="button" class="btn btn-primary" id="kvkkMaskBtn">XXXXX ile Gizle</button>
+            </div>
+          </div>
+
+          <div class="kvkk-pane">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+              <strong style="font-size: 15px; color: var(--fsm-eco-dk);">2. Gizlenmiş Güvenli Metin</strong>
+              <button type="button" class="btn btn-eco btn-sm" id="kvkkCopyBtn">Temiz Metni Kopyala</button>
+            </div>
+            <textarea
+              id="kvkkOutput"
+              class="kvkk-textarea output"
+              readonly
+              placeholder="Gizlenmiş metin burada anında oluşur..."
+            ></textarea>
+            <div class="kvkk-stats-row" id="kvkkStatsRow">
+              <span class="badge badge-slate">Henüz metin girilmedi</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================================================================
+           TAB 5: NOTEBOOKLM KURULUM & KAYNAK GÜNCELLEME REHBERİ
+           ================================================================ -->
+      <div class="tab-panel" id="tab-rehber">
+        <div class="section-header">
+          <div>
+            <h2 class="section-h2">
+              <span class="h2-light">KURULUM &amp;</span>
+              <span class="h2-bold">GÜNCELLEME REHBERİ</span>
+            </h2>
+            <p class="section-sub">
+              Gemini Not Defteri (NotebookLM) 5 dakikalık kurulum adımları, hazır sistem talimatı ve kaynak yenileme akışı.
+            </p>
+          </div>
+        </div>
+
+        <div class="guide-grid">
+          <div class="card">
+            <h3 style="margin-top: 0; font-family: var(--font-display); color: var(--fsm-navy);">
+              Gemini Not Defteri (NotebookLM) 5 Dakikalık Kurulum
+            </h3>
+            <ol class="step-list">
+              <li class="step-item">
+                <span class="step-num">1</span>
+                <div>
+                  <strong>Yeni Not Defteri Oluşturun</strong>
+                  <div style="font-size: 13.5px; color: var(--text-muted);">
+                    <code>notebooklm.google.com</code> veya <code>gemini.google.com</code> → Not Defterleri üzerinden
+                    <em>"FSMVÜ Öğrenci İşleri — Resmî Mevzuat &amp; Akademik Takvim (2026–2027)"</em> adıyla defter açın.
+                  </div>
+                </div>
+              </li>
+              <li class="step-item">
+                <span class="step-num">2</span>
+                <div>
+                  <strong>Tek Klasörden Tüm Belgeleri Sürükleyip Bırakın</strong>
+                  <div style="font-size: 13.5px; color: var(--text-muted);">
+                    Proje içindeki <code>03_NotebookLM_Yuklemeye_Hazir\</code> klasörünü açın, <code>Ctrl+A</code> ile tüm
+                    dosyaları seçip tek seferde "Kaynak Ekle" alanına bırakın.
+                  </div>
+                </div>
+              </li>
+              <li class="step-item">
+                <span class="step-num">3</span>
+                <div>
+                  <strong>Sağdaki Sistem Talimatını Yapıştırın</strong>
+                  <div style="font-size: 13.5px; color: var(--text-muted);">
+                    Sohbet Ayarları (<em>Configure Chat / Özel Talimat</em>) bölümüne sağdaki hazır sistem talimatını tek tıkla kopyalayıp yapıştırın.
+                  </div>
+                </div>
+              </li>
+              <li class="step-item">
+                <span class="step-num">4</span>
+                <div>
+                  <strong>Paylaşım Linkini Bu Portala Kaydedin</strong>
+                  <div style="font-size: 13.5px; color: var(--text-muted);">
+                    İlk fazda çalışma arkadaşlarınıza "Görüntüleyici (Salt Okunur)" yetkisi verin; oluşan paylaşım linkini Ana Sayfa'daki "Paylaşım Linkini Ayarla" kutusuna kaydedin.
+                  </div>
+                </div>
+              </li>
+              <li class="step-item">
+                <span class="step-num">5</span>
+                <div>
+                  <strong>Mevzuat Değişince Tek Tıkla Güncelleyin</strong>
+                  <div style="font-size: 13.5px; color: var(--text-muted);">
+                    Dönem başında veya Senato kararı sonrası kök klasördeki <code>KAYNAKLARI_GUNCELLE.bat</code> dosyasına çift tıklayın;
+                    tüm PDF'ler, akademik takvim, NotebookLM paketi ve bu portalın arama verisi otomatik yenilenir.
+                  </div>
+                </div>
+              </li>
+            </ol>
+          </div>
+
+          <div class="card" style="display: flex; flex-direction: column; gap: 14px;">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+              <h3 style="margin: 0; font-family: var(--font-display); color: var(--fsm-navy);">
+                Hazır NotebookLM Sistem Talimatı
+              </h3>
+              <button type="button" class="btn btn-primary btn-sm" id="copySystemPromptBtn">
+                Talimatı Kopyala
+              </button>
+            </div>
+            <div class="code-box" id="systemPromptBox">Yükleniyor...</div>
+            <div style="font-size: 12.5px; color: var(--text-muted);">
+              Bu talimat yapay zekânın yalnızca yüklü FSMVÜ belgelerine dayanmasını, her yanıtta dayanak belge/madde belirtmesini
+              ve 22–26 Şubat 2027 tarih uyarısını korumasını sağlar.
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top: 22px;">
+          <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
+            <div>
+              <h3 style="margin: 0; font-family: var(--font-display); color: var(--fsm-navy);">
+                NotebookLM'e Yüklenecek Hazır Dosya Paketi (<code>03_NotebookLM_Yuklemeye_Hazir\</code>)
+              </h3>
+              <p class="section-sub" id="readyBundleSummary">Tüm dosyalar aranabilir ve düzenli isimlendirilmiştir.</p>
+            </div>
+            <a href="../03_NotebookLM_Yuklemeye_Hazir/00_ANA_INDEKS_VE_SIK_SORULAR.md" target="_blank" class="btn btn-outline btn-sm">
+              Ana İndeks Dosyasını Aç ↗
+            </a>
+          </div>
+          <div class="ready-table-wrap">
+            <table class="ready-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Paket Dosya Adı</th>
+                  <th>Kategori</th>
+                  <th>Belge Adı</th>
+                  <th>Tür / Boyut</th>
+                </tr>
+              </thead>
+              <tbody id="readyBundleTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Corporate Footer -->
+  <footer class="site-footer">
+    <div class="container footer-grid">
+      <div class="footer-brand">
+        <img src="assets/fsmvu-logo.png" alt="FSMVÜ Logo" />
+        <div>
+          <div style="font-family: var(--font-display); font-weight: 800; color: #FFFFFF;">
+            Fatih Sultan Mehmet Vakıf Üniversitesi — Öğrenci İşleri Direktörlüğü
+          </div>
+          <div style="font-size: 12.5px; color: rgba(255,255,255,0.72);">
+            0 TL Ek Masraflı Yerel Bilgi Portalı · Yalnızca Kamuya Açık Resmî Mevzuat · oidb@fsm.edu.tr · 0212 521 81 00
+          </div>
+        </div>
+      </div>
+      <div class="footer-links">
+        <a href="https://ogrenci.fsm.edu.tr" target="_blank" rel="noopener noreferrer">ogrenci.fsm.edu.tr</a>
+        <a href="https://obs.fsm.edu.tr" target="_blank" rel="noopener noreferrer">OBS Giriş</a>
+        <a href="https://kys.fsm.edu.tr/dokuman/egitim-ogretim-formlari" target="_blank" rel="noopener noreferrer">KYS Formları</a>
+        <a href="https://www.fsm.edu.tr" target="_blank" rel="noopener noreferrer">fsm.edu.tr</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Markdown / Info Document Reader Modal -->
+  <div class="modal-backdrop" id="docModal" role="dialog" aria-modal="true" aria-labelledby="docModalTitle">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 id="docModalTitle">Belge Önizleme</h3>
+        <button type="button" class="modal-close" id="docModalClose" aria-label="Pencereyi kapat">&times;</button>
+      </div>
+      <div class="modal-body" id="docModalBody"></div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <!-- Offline Data Bundle + App Script -->
+  <script src="data/portal_data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

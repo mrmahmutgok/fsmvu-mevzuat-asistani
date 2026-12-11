@@ -1,0 +1,7 @@
+desktop_app/bin/
+desktop_app/obj/
+desktop_app/installer/prereqs/
+Kurulum_Paketi/
+*.exe
+*.dll
+*.pdb

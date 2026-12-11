@@ -1,0 +1,796 @@
+using System.Globalization;
+using System.IO.Compression;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using FsmvuMevzuatAsistani.Models;
+
+namespace FsmvuMevzuatAsistani.Services;
+
+public sealed class KnowledgeBaseService
+{
+    private static readonly CultureInfo TrCulture = new("tr-TR");
+    private static readonly JsonSerializerOptions JsonOpts = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        WriteIndented = false
+    };
+
+    private static readonly Regex TokenRegex = new(@"[\p{L}\p{N}]+", RegexOptions.Compiled);
+
+    private static readonly HashSet<string> TurkishStopWords = new(StringComparer.Ordinal)
+    {
+        "ve", "veya", "ile", "icin", "gibi", "daha", "cok", "az", "bir", "bu", "su", "o",
+        "ne", "nedir", "nasil", "neden", "niye", "kim", "kimler", "hangi", "kac", "mi",
+        "mu", "da", "de", "ta", "te", "ki", "ise", "ama", "fakat", "ancak", "lakin",
+        "ya", "hem", "olarak", "gore", "uzere", "kadar", "sonra", "once", "icinde", "hakkinda",
+        "ilgili", "olan", "olur", "oldugu", "var", "yok", "eder", "edilir", "yapilir", "yapabilir",
+        "alabilir", "girebilir", "bana", "benim", "bizim", "fsm", "fsmvu", "universite", "universitesi",
+        "iyi", "misin", "merak", "ediyorum", "selam", "ver", "bey", "hanim", "merhaba", "tesekkur"
+    };
+
+    private static readonly string[] Suffixes =
+    {
+        "larindan", "lerinden", "larina", "lerine", "larini", "lerini", "larda", "lerde",
+        "lardan", "lerden", "larin", "lerin", "lara", "lere", "lari", "leri",
+        "sinden", "sindan", "undan", "unden", "indan", "inden",
+        "sine", "sina", "sini", "unda", "unde", "inda", "inde",
+        "nin", "nun", "dan", "den", "tan", "ten",
+        "lar", "ler", "lik", "luk", "sal", "sel",
+        "ya", "ye", "da", "de", "ta", "te", "na", "ne", "ni", "nu",
+        "in", "un", "im", "um", "si", "su",
+        "a", "e", "i", "u"
+    };
+
+    private readonly SettingsService _settings;
+    private readonly DocumentParserService _parser;
+    private readonly AnnouncementSyncService _announcements;
+    private readonly string _appBaseDir;
+    private readonly string _userCorpusPath;
+    private readonly object _syncLock = new();
+
+    public string BundledSourcesDir { get; }
+    public string UserSourcesDir => _settings.UserSourcesDir;
+    public CalendarData Calendar { get; private set; } = new();
+    public List<DocumentEntry> Documents { get; private set; } = new();
+    public List<TextChunk> Chunks { get; private set; } = new();
+    public List<FaqEntry> Faqs { get; private set; } = new();
+    public string IndexUpdatedAt { get; private set; } = DateTime.Now.ToString("yyyy-MM-dd");
+
+    private readonly List<Dictionary<string, int>> _chunkTermFreqs = new();
+    private readonly List<int> _chunkLengths = new();
+    private readonly Dictionary<string, int> _docFreq = new(StringComparer.Ordinal);
+    private double _avgChunkLen = 100.0;
+
+    private CorpusBundle _officialCorpus = new();
+    private CorpusBundle _userCorpus = new();
+
+    public KnowledgeBaseService(
+        SettingsService settings,
+        DocumentParserService parser,
+        AnnouncementSyncService announcements,
+        string appBaseDir)
+    {
+        _settings = settings;
+        _parser = parser;
+        _announcements = announcements;
+        _appBaseDir = appBaseDir;
+        _userCorpusPath = Path.Combine(_settings.AppDataDir, "user_corpus.json");
+
+        var installedSources = Path.Combine(_appBaseDir, "Sources");
+        var devSources = Path.GetFullPath(Path.Combine(_appBaseDir, "..", "..", "..", "..", "01_NotDefteri_Kaynaklari"));
+        if (Directory.Exists(installedSources))
+            BundledSourcesDir = installedSources;
+        else if (Directory.Exists(devSources))
+            BundledSourcesDir = devSources;
+        else
+        {
+            Directory.CreateDirectory(installedSources);
+            BundledSourcesDir = installedSources;
+        }
+
+        LoadAll();
+    }
+
+    public void LoadAll()
+    {
+        lock (_syncLock)
+        {
+            var prebuiltCorpusPath = FindDataFile("preindexed_corpus.json");
+            if (prebuiltCorpusPath is not null && File.Exists(prebuiltCorpusPath))
+            {
+                var json = File.ReadAllText(prebuiltCorpusPath, Encoding.UTF8);
+                _officialCorpus = JsonSerializer.Deserialize<CorpusBundle>(json, JsonOpts) ?? new CorpusBundle();
+                IndexUpdatedAt = string.IsNullOrWhiteSpace(_officialCorpus.GeneratedAt)
+                    ? DateTime.Now.ToString("yyyy-MM-dd")
+                    : _officialCorpus.GeneratedAt;
+            }
+
+            var calPath = FindDataFile("akademik_takvim_2026_2027.json");
+            if (calPath is not null && File.Exists(calPath))
+            {
+                var calJson = File.ReadAllText(calPath, Encoding.UTF8);
+                Calendar = JsonSerializer.Deserialize<CalendarData>(calJson, JsonOpts) ?? new CalendarData();
+                // User confirmed 2026-2027 calendar typo is fixed -> suppress legacy warning flags
+                Calendar.KnownNotice = "";
+                foreach (var ev in Calendar.Events)
+                {
+                    ev.HasTypoWarning = false;
+                    ev.WarningNote = "";
+                }
+            }
+
+            if (File.Exists(_userCorpusPath))
+            {
+                try
+                {
+                    var uJson = File.ReadAllText(_userCorpusPath, Encoding.UTF8);
+                    _userCorpus = JsonSerializer.Deserialize<CorpusBundle>(uJson, JsonOpts) ?? new CorpusBundle();
+                }
+                catch
+                {
+                    _userCorpus = new CorpusBundle();
+                }
+            }
+            else
+            {
+                _userCorpus = new CorpusBundle();
+            }
+
+            RebuildInMemoryIndexLocked();
+        }
+    }
+
+    public void RefreshAnnouncementsIndex()
+    {
+        lock (_syncLock)
+        {
+            RebuildInMemoryIndexLocked();
+        }
+    }
+
+    private string? FindDataFile(string fileName)
+    {
+        var candidates = new[]
+        {
+            Path.Combine(_appBaseDir, "PrebuiltData", fileName),
+            Path.Combine(_appBaseDir, "data", fileName),
+            Path.GetFullPath(Path.Combine(_appBaseDir, "..", "..", "..", "PrebuiltData", fileName)),
+            Path.GetFullPath(Path.Combine(_appBaseDir, "..", "..", "..", "..", "data", fileName))
+        };
+        return candidates.FirstOrDefault(File.Exists);
+    }
+
+    private void RebuildInMemoryIndexLocked()
+    {
+        var annItems = _announcements.Cache.Items;
+
+        Documents = new List<DocumentEntry>(_officialCorpus.Documents.Count + _userCorpus.Documents.Count + annItems.Count);
+        Documents.AddRange(_officialCorpus.Documents);
+        Documents.AddRange(_userCorpus.Documents);
+
+        Chunks = new List<TextChunk>(_officialCorpus.Chunks.Count + _userCorpus.Chunks.Count + annItems.Count * 2);
+        Chunks.AddRange(_officialCorpus.Chunks);
+        Chunks.AddRange(_userCorpus.Chunks);
+
+        // Index live university & Ogrenci Isleri announcements into the unified RAG corpus!
+        foreach (var ann in annItems)
+        {
+            var doc = new DocumentEntry
+            {
+                Id = ann.Id,
+                Title = ann.Title,
+                Category = $"Güncel Duyuru · {ann.SourceBoard}",
+                FileType = "DUYURU",
+                RelativePath = "",
+                NotebookFilename = ann.Title,
+                SourceUrl = ann.Url,
+                SizeBytes = Encoding.UTF8.GetByteCount(ann.Content ?? ""),
+                PageCount = 1,
+                ChunkCount = 1,
+                IsUserAdded = false,
+                IsAnnouncement = true,
+                AddedAt = ann.DateIso,
+                Summary = ann.Summary
+            };
+            Documents.Add(doc);
+
+            var annText = $"Duyuru Başlığı: {ann.Title}\nTarih: {ann.DateDisplay}\nBirim: {ann.Category}\n\n{ann.Content}";
+            Chunks.Add(new TextChunk
+            {
+                Id = $"{ann.Id}_c0001",
+                DocId = ann.Id,
+                DocTitle = $"{ann.Title} ({ann.DateDisplay})",
+                Category = $"Güncel Duyuru · {ann.SourceBoard}",
+                FileType = "DUYURU",
+                RelativePath = "",
+                SourceUrl = ann.Url,
+                IsUserAdded = false,
+                IsAnnouncement = true,
+                Page = 1,
+                Heading = $"Resmî Duyuru · {ann.DateDisplay}",
+                Text = annText.Length > 1800 ? annText[..1800] : annText
+            });
+        }
+
+        Faqs = new List<FaqEntry>(_officialCorpus.Faqs);
+
+        _chunkTermFreqs.Clear();
+        _chunkLengths.Clear();
+        _docFreq.Clear();
+
+        long totalLen = 0;
+        foreach (var ch in Chunks)
+        {
+            var tf = new Dictionary<string, int>(StringComparer.Ordinal);
+            var combined = $"{ch.DocTitle} {ch.Category} {ch.Heading} {ch.Text}";
+            var tokens = TokenizeAndStem(combined, dropStopWords: false);
+            foreach (var tok in tokens)
+            {
+                tf.TryGetValue(tok, out int count);
+                tf[tok] = count + 1;
+            }
+            foreach (var term in tf.Keys)
+            {
+                _docFreq.TryGetValue(term, out int df);
+                _docFreq[term] = df + 1;
+            }
+
+            _chunkTermFreqs.Add(tf);
+            _chunkLengths.Add(tokens.Count);
+            totalLen += tokens.Count;
+        }
+
+        _avgChunkLen = Chunks.Count > 0 ? Math.Max(1.0, (double)totalLen / Chunks.Count) : 100.0;
+    }
+
+    private void SaveUserCorpusLocked()
+    {
+        _userCorpus.GeneratedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
+        _userCorpus.DocumentCount = _userCorpus.Documents.Count;
+        _userCorpus.ChunkCount = _userCorpus.Chunks.Count;
+        var json = JsonSerializer.Serialize(_userCorpus, JsonOpts);
+        File.WriteAllText(_userCorpusPath, json, new UTF8Encoding(false));
+    }
+
+    public ImportResultDto ImportFiles(IEnumerable<string> filePaths, string category = "Kullanıcı Kaynakları")
+    {
+        var result = new ImportResultDto { Success = true };
+
+        lock (_syncLock)
+        {
+            foreach (var srcPath in filePaths)
+            {
+                try
+                {
+                    if (!File.Exists(srcPath))
+                    {
+                        result.SkippedCount++;
+                        continue;
+                    }
+
+                    var ext = Path.GetExtension(srcPath).ToLowerInvariant();
+                    if (!DocumentParserService.SupportedExtensions.Contains(ext))
+                    {
+                        result.SkippedCount++;
+                        result.Warnings.Add($"Desteklenmeyen dosya atlandı: {Path.GetFileName(srcPath)}");
+                        continue;
+                    }
+
+                    var safeName = SanitizeFileName(Path.GetFileName(srcPath));
+                    var docId = $"user_{DateTime.Now:yyyyMMddHHmmss}_{Guid.NewGuid().ToString("N")[..6]}";
+                    var storedFileName = $"{docId}_{safeName}";
+                    var destPath = Path.Combine(UserSourcesDir, storedFileName);
+                    File.Copy(srcPath, destPath, overwrite: true);
+
+                    var (doc, chunks, warning) = _parser.ParseFile(
+                        destPath,
+                        storedFileName,
+                        docId,
+                        category: string.IsNullOrWhiteSpace(category) ? "Kullanıcı Kaynakları" : category.Trim(),
+                        customTitle: Path.GetFileNameWithoutExtension(srcPath).Replace('_', ' ').Replace('-', ' '),
+                        sourceUrl: "",
+                        isUserAdded: true
+                    );
+
+                    var existing = _userCorpus.Documents.FirstOrDefault(
+                        d => NormalizeTr(d.Title) == NormalizeTr(doc.Title));
+                    if (existing is not null)
+                    {
+                        RemoveUserDocumentLocked(existing.Id);
+                    }
+
+                    _userCorpus.Documents.Add(doc);
+                    _userCorpus.Chunks.AddRange(chunks);
+
+                    result.ImportedCount++;
+                    result.TotalChunksAdded += chunks.Count;
+                    result.ImportedTitles.Add(doc.Title);
+                    if (!string.IsNullOrWhiteSpace(warning))
+                    {
+                        result.Warnings.Add(warning);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    result.SkippedCount++;
+                    result.Warnings.Add($"{Path.GetFileName(srcPath)} okunamadı: {ex.Message}");
+                }
+            }
+
+            if (result.ImportedCount > 0)
+            {
+                SaveUserCorpusLocked();
+                RebuildInMemoryIndexLocked();
+            }
+        }
+
+        return result;
+    }
+
+    public ImportResultDto ImportFolder(string folderPath, string category = "Kullanıcı Kaynakları")
+    {
+        if (!Directory.Exists(folderPath))
+        {
+            return new ImportResultDto { Success = false, Warnings = { "Seçilen klasör bulunamadı." } };
+        }
+
+        var files = Directory.EnumerateFiles(folderPath, "*.*", SearchOption.AllDirectories)
+            .Where(f => DocumentParserService.SupportedExtensions.Contains(Path.GetExtension(f)))
+            .ToList();
+
+        return ImportFiles(files, category);
+    }
+
+    public bool DeleteUserDocument(string docId)
+    {
+        lock (_syncLock)
+        {
+            var removed = RemoveUserDocumentLocked(docId);
+            if (removed)
+            {
+                SaveUserCorpusLocked();
+                RebuildInMemoryIndexLocked();
+            }
+            return removed;
+        }
+    }
+
+    private bool RemoveUserDocumentLocked(string docId)
+    {
+        var doc = _userCorpus.Documents.FirstOrDefault(d => d.Id == docId);
+        if (doc is null) return false;
+
+        _userCorpus.Documents.Remove(doc);
+        _userCorpus.Chunks.RemoveAll(c => c.DocId == docId);
+
+        var filePath = Path.Combine(UserSourcesDir, doc.RelativePath);
+        try { if (File.Exists(filePath)) File.Delete(filePath); } catch { }
+        return true;
+    }
+
+    public string ExportUserSourcesZip(string destinationZipPath)
+    {
+        lock (_syncLock)
+        {
+            if (File.Exists(destinationZipPath)) File.Delete(destinationZipPath);
+            using var zip = ZipFile.Open(destinationZipPath, ZipArchiveMode.Create);
+            foreach (var doc in _userCorpus.Documents)
+            {
+                var full = Path.Combine(UserSourcesDir, doc.RelativePath);
+                if (File.Exists(full))
+                    zip.CreateEntryFromFile(full, doc.NotebookFilename);
+            }
+            if (File.Exists(_userCorpusPath))
+                zip.CreateEntryFromFile(_userCorpusPath, "_meta/user_corpus.json");
+            return destinationZipPath;
+        }
+    }
+
+    public ImportResultDto ImportZipPackage(string zipPath)
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"fsmvu_import_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            ZipFile.ExtractToDirectory(zipPath, tempDir, overwriteFiles: true);
+            var files = Directory.EnumerateFiles(tempDir, "*.*", SearchOption.AllDirectories)
+                .Where(f => !f.Contains("_meta") && DocumentParserService.SupportedExtensions.Contains(Path.GetExtension(f)))
+                .ToList();
+            return ImportFiles(files, "İçe Aktarılan Paket");
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    public string? ResolveAbsoluteFilePath(string docId)
+    {
+        lock (_syncLock)
+        {
+            var doc = Documents.FirstOrDefault(d => d.Id == docId);
+            if (doc is null || doc.IsAnnouncement) return null;
+
+            var rel = doc.RelativePath.Replace('/', Path.DirectorySeparatorChar);
+            var full = doc.IsUserAdded
+                ? Path.Combine(UserSourcesDir, rel)
+                : Path.Combine(BundledSourcesDir, rel);
+
+            return File.Exists(full) ? full : null;
+        }
+    }
+
+    public string ReadDocumentText(string docId, int maxChars = 120000)
+    {
+        lock (_syncLock)
+        {
+            var doc = Documents.FirstOrDefault(d => d.Id == docId);
+            if (doc is null) return "";
+
+            if (doc.IsAnnouncement)
+            {
+                var ann = _announcements.Cache.Items.FirstOrDefault(a => a.Id == docId);
+                if (ann is not null)
+                {
+                    return $"{ann.Title}\nTarih: {ann.DateDisplay} | Birim: {ann.Category}\nKaynak: {ann.Url}\n\n{ann.Content}";
+                }
+            }
+
+            var abs = ResolveAbsoluteFilePath(docId);
+            if (abs is not null && (doc.FileType == "MD" || doc.FileType == "TXT"))
+            {
+                var content = File.ReadAllText(abs, Encoding.UTF8);
+                return content.Length > maxChars ? content[..maxChars] : content;
+            }
+
+            var sb = new StringBuilder();
+            foreach (var ch in Chunks.Where(c => c.DocId == docId))
+            {
+                sb.AppendLine(!string.IsNullOrWhiteSpace(ch.Heading)
+                    ? $"### {ch.Heading} (Sayfa {ch.Page})"
+                    : $"### Sayfa {ch.Page}");
+                sb.AppendLine(ch.Text);
+                sb.AppendLine();
+                if (sb.Length >= maxChars) break;
+            }
+            return sb.ToString();
+        }
+    }
+
+    public List<CitationDto> RetrieveTopChunks(string query, int topK = 8, double minScore = 3.2)
+    {
+        lock (_syncLock)
+        {
+            if (string.IsNullOrWhiteSpace(query) || Chunks.Count == 0)
+                return new List<CitationDto>();
+
+            var normQuery = NormalizeTr(query);
+            var queryTokens = TokenizeAndStem(query, dropStopWords: true);
+            if (queryTokens.Count == 0)
+                return new List<CitationDto>();
+
+            var uniqueQueryTerms = queryTokens.Distinct(StringComparer.Ordinal).ToList();
+            var maddeMatch = Regex.Match(normQuery, @"madde\s+(\d+)");
+            string? requestedMadde = maddeMatch.Success ? $"madde {maddeMatch.Groups[1].Value}" : null;
+
+            int totalDocs = Chunks.Count;
+            const double k1 = 1.5;
+            const double b = 0.75;
+
+            var scored = new List<(int Index, double Score)>(64);
+
+            for (int i = 0; i < totalDocs; i++)
+            {
+                var tfMap = _chunkTermFreqs[i];
+                double score = 0.0;
+                int matchedTerms = 0;
+
+                foreach (var term in uniqueQueryTerms)
+                {
+                    if (tfMap.TryGetValue(term, out int tf) && tf > 0)
+                    {
+                        matchedTerms++;
+                        _docFreq.TryGetValue(term, out int df);
+                        double idf = Math.Log(1.0 + (totalDocs - df + 0.5) / (df + 0.5));
+                        double denom = tf + k1 * (1.0 - b + b * (_chunkLengths[i] / _avgChunkLen));
+                        score += idf * ((tf * (k1 + 1.0)) / denom);
+                    }
+                }
+
+                if (score <= 0) continue;
+
+                var ch = Chunks[i];
+                var normText = NormalizeTr(ch.Text);
+                var normTitle = NormalizeTr(ch.DocTitle);
+                var normHead = NormalizeTr(ch.Heading);
+
+                if (uniqueQueryTerms.Count > 1)
+                {
+                    double coverage = (double)matchedTerms / uniqueQueryTerms.Count;
+                    score *= (0.65 + 0.9 * coverage);
+                }
+
+                if (normQuery.Length >= 5 && normText.Contains(normQuery, StringComparison.Ordinal))
+                    score *= 1.55;
+
+                foreach (var term in uniqueQueryTerms)
+                {
+                    if (term.Length >= 3 && normTitle.Contains(term, StringComparison.Ordinal)) score += 1.6;
+                    if (term.Length >= 3 && normHead.Contains(term, StringComparison.Ordinal)) score += 1.2;
+                }
+
+                if (requestedMadde is not null &&
+                    (normHead.Contains(requestedMadde, StringComparison.Ordinal) ||
+                     normText.Contains(requestedMadde, StringComparison.Ordinal)))
+                {
+                    score *= 2.1;
+                }
+
+                // Slight freshness boost for recent official announcements when query mentions duyuru/takvim/güncel
+                if (ch.IsAnnouncement && (normQuery.Contains("duyuru") || normQuery.Contains("sinav takvim") || normQuery.Contains("aciklandi") || normQuery.Contains("guncel")))
+                {
+                    score *= 1.35;
+                }
+
+                if (score >= minScore)
+                {
+                    scored.Add((i, score));
+                }
+            }
+
+            var results = new List<CitationDto>();
+            var docCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+
+            foreach (var (idx, sc) in scored.OrderByDescending(x => x.Score))
+            {
+                var ch = Chunks[idx];
+                docCounts.TryGetValue(ch.DocId, out int dCount);
+                if (dCount >= 3 && results.Count < topK) continue;
+
+                docCounts[ch.DocId] = dCount + 1;
+                results.Add(new CitationDto
+                {
+                    DocId = ch.DocId,
+                    Title = ch.DocTitle,
+                    Category = ch.Category,
+                    FileType = ch.FileType,
+                    Page = ch.Page,
+                    Heading = ch.Heading,
+                    Excerpt = ch.Text,
+                    RelativePath = ch.RelativePath,
+                    SourceUrl = ch.SourceUrl,
+                    IsUserAdded = ch.IsUserAdded,
+                    IsAnnouncement = ch.IsAnnouncement,
+                    Score = Math.Round(sc, 2)
+                });
+
+                if (results.Count >= topK) break;
+            }
+
+            return results;
+        }
+    }
+
+    public List<CalendarEvent> FindMatchingCalendarEvents(string query, int maxResults = 6)
+    {
+        lock (_syncLock)
+        {
+            if (Calendar.Events.Count == 0 || string.IsNullOrWhiteSpace(query))
+                return new List<CalendarEvent>();
+
+            var normQ = NormalizeTr(query);
+            var qTokens = TokenizeAndStem(query, dropStopWords: true);
+            if (qTokens.Count == 0) return new List<CalendarEvent>();
+
+            var scored = new List<(CalendarEvent Ev, double Score)>();
+            foreach (var ev in Calendar.Events)
+            {
+                var hay = NormalizeTr($"{ev.Title} {ev.Period} {ev.Category} {ev.DisplayDate}");
+                double sc = 0;
+
+                if (normQ.Length >= 4 && hay.Contains(normQ, StringComparison.Ordinal)) sc += 6.0;
+                foreach (var tok in qTokens)
+                {
+                    if (tok.Length >= 3 && hay.Contains(tok, StringComparison.Ordinal)) sc += 2.0;
+                }
+
+                if (sc >= 2.0)
+                {
+                    if (ev.IsCritical) sc += 0.5;
+                    scored.Add((ev, sc));
+                }
+            }
+
+            return scored
+                .OrderByDescending(x => x.Score)
+                .ThenBy(x => x.Ev.StartDate)
+                .Take(maxResults)
+                .Select(x => x.Ev)
+                .ToList();
+        }
+    }
+
+    public List<(FaqEntry Faq, double Score)> FindMatchingFaqs(string query, int maxResults = 3)
+    {
+        lock (_syncLock)
+        {
+            var qTokens = TokenizeAndStem(query, dropStopWords: true).Distinct().ToList();
+            if (qTokens.Count == 0) return new();
+
+            var matches = new List<(FaqEntry Faq, double Score)>();
+            foreach (var faq in Faqs)
+            {
+                var qHay = NormalizeTr(faq.Question);
+                var aHay = NormalizeTr(faq.Answer);
+                double sc = 0;
+                int hits = 0;
+                foreach (var t in qTokens)
+                {
+                    if (qHay.Contains(t, StringComparison.Ordinal)) { sc += 3.0; hits++; }
+                    else if (aHay.Contains(t, StringComparison.Ordinal)) { sc += 1.2; hits++; }
+                }
+                if (hits > 0 && sc >= 3.5)
+                {
+                    double coverage = (double)hits / Math.Max(1, qTokens.Count);
+                    matches.Add((faq, sc * (0.6 + coverage)));
+                }
+            }
+
+            return matches.OrderByDescending(x => x.Score).Take(maxResults).ToList();
+        }
+    }
+
+    public List<SearchResultDto> GlobalSearch(string query, int limit = 30)
+    {
+        var results = new List<SearchResultDto>();
+        if (string.IsNullOrWhiteSpace(query)) return results;
+
+        foreach (var ev in FindMatchingCalendarEvents(query, 6))
+        {
+            results.Add(new SearchResultDto
+            {
+                Kind = "calendar",
+                DocId = ev.Id,
+                Title = ev.Title,
+                Category = $"2026–2027 Takvim · {ev.Period}",
+                FileType = "TAKVİM",
+                Snippet = ev.DisplayDate,
+                SourceUrl = Calendar.SourceUrl,
+                Score = 100
+            });
+        }
+
+        foreach (var (faq, sc) in FindMatchingFaqs(query, 4))
+        {
+            results.Add(new SearchResultDto
+            {
+                Kind = "faq",
+                DocId = faq.DocId,
+                Title = faq.Question,
+                Category = "Resmî Sıkça Sorulan Sorular",
+                FileType = "SSS",
+                Snippet = faq.Answer.Length > 260 ? faq.Answer[..260] + "..." : faq.Answer,
+                Score = sc * 10
+            });
+        }
+
+        var chunks = RetrieveTopChunks(query, 24, minScore: 2.0);
+        var seenDocs = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var c in chunks)
+        {
+            if (!seenDocs.Add(c.DocId)) continue;
+            results.Add(new SearchResultDto
+            {
+                Kind = "document",
+                DocId = c.DocId,
+                Title = c.Title,
+                Category = c.Category,
+                FileType = c.FileType,
+                Snippet = BuildBestSnippet(c.Excerpt, query, 260),
+                Page = c.Page,
+                Heading = c.Heading,
+                RelativePath = c.RelativePath,
+                SourceUrl = c.SourceUrl,
+                IsUserAdded = c.IsUserAdded,
+                Score = c.Score
+            });
+            if (results.Count >= limit) break;
+        }
+
+        return results;
+    }
+
+    public static string BuildBestSnippet(string text, string query, int maxLen = 280)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return "";
+        var clean = text.Replace("\n", " ").Trim();
+        if (clean.Length <= maxLen) return clean;
+
+        var normClean = NormalizeTr(clean);
+        var terms = TokenizeAndStem(query, dropStopWords: true);
+        int bestPos = 0;
+
+        foreach (var t in terms)
+        {
+            int pos = normClean.IndexOf(t, StringComparison.Ordinal);
+            if (pos >= 0)
+            {
+                bestPos = Math.Max(0, pos - 60);
+                break;
+            }
+        }
+
+        int len = Math.Min(maxLen, clean.Length - bestPos);
+        var slice = clean.Substring(bestPos, len).Trim();
+        if (bestPos > 0) slice = "…" + slice;
+        if (bestPos + len < clean.Length) slice += "…";
+        return slice;
+    }
+
+    public static string NormalizeTr(string input)
+    {
+        if (string.IsNullOrEmpty(input)) return "";
+        var lower = input.ToLower(TrCulture);
+        var sb = new StringBuilder(lower.Length);
+        foreach (var ch in lower)
+        {
+            sb.Append(ch switch
+            {
+                'ç' => 'c',
+                'ğ' => 'g',
+                'ı' => 'i',
+                'ö' => 'o',
+                'ş' => 's',
+                'ü' => 'u',
+                'â' => 'a',
+                'î' => 'i',
+                'û' => 'u',
+                '\u0307' => '\0',
+                _ => ch
+            });
+        }
+        return sb.ToString().Replace("\0", "");
+    }
+
+    public static List<string> TokenizeAndStem(string input, bool dropStopWords)
+    {
+        var norm = NormalizeTr(input);
+        var matches = TokenRegex.Matches(norm);
+        var list = new List<string>(matches.Count);
+
+        foreach (Match m in matches)
+        {
+            var tok = m.Value;
+            if (tok.Length < 2) continue;
+            if (dropStopWords && TurkishStopWords.Contains(tok)) continue;
+
+            var stemmed = StemTurkishToken(tok);
+            if (dropStopWords && TurkishStopWords.Contains(stemmed)) continue;
+
+            list.Add(stemmed);
+            if (stemmed != tok && tok.Length >= 5) list.Add(tok);
+        }
+        return list;
+    }
+
+    private static string StemTurkishToken(string token)
+    {
+        if (token.Length <= 4 || token.All(char.IsDigit)) return token;
+        foreach (var suf in Suffixes)
+        {
+            if (token.EndsWith(suf, StringComparison.Ordinal) && token.Length - suf.Length >= 4)
+                return token[..^suf.Length];
+        }
+        return token;
+    }
+
+    private static string SanitizeFileName(string name)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var sb = new StringBuilder(name.Length);
+        foreach (var ch in name)
+            sb.Append(invalid.Contains(ch) ? '_' : ch);
+        return sb.ToString();
+    }
+}

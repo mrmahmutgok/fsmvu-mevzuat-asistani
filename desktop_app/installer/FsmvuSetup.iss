@@ -1,0 +1,95 @@
+; FSMVU Ogrenci Isleri Mevzuat ve Prosedur Asistani — Single Self-Contained Windows 10/11 Setup
+#ifndef MyAppVersion
+  #define MyAppVersion "2.1.0"
+#endif
+#define MyAppName "FSMVÜ Mevzuat Asistanı"
+#define MyAppFullName "FSMVÜ Öğrenci İşleri Mevzuat ve Prosedür Asistanı"
+#define MyAppPublisher "Fatih Sultan Mehmet Vakıf Üniversitesi — Öğrenci İşleri Direktörlüğü"
+#define MyAppURL "https://ogrenci.fsm.edu.tr/"
+#define MyAppExeName "FSMVU_Mevzuat_Asistani.exe"
+#define PublishDir "..\bin\Release\net10.0-windows\win-x64\publish"
+#define ProjectRoot "..\.."
+
+[Setup]
+AppId={{8E91D5A9-C084-4081-AF1F-65521589E8E1}
+AppMutex=Local\FSMVU_Mevzuat_Asistani_SingleInstance_v2
+AppName={#MyAppName}
+AppVersion={#MyAppVersion}
+AppVerName={#MyAppFullName} {#MyAppVersion}
+AppPublisher={#MyAppPublisher}
+AppPublisherURL={#MyAppURL}
+AppSupportURL={#MyAppURL}
+AppUpdatesURL=https://github.com/mrmahmutgok/fsmvu-mevzuat-asistani/releases/latest
+DefaultDirName={autopf}\FSMVU Mevzuat Asistani
+DefaultGroupName={#MyAppName}
+DisableProgramGroupPage=yes
+PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0.17763
+OutputDir={#ProjectRoot}\Kurulum_Paketi
+OutputBaseFilename=FSMVU_Mevzuat_Asistani_Kurulum_v{#MyAppVersion}
+SetupIconFile=..\Assets\fsmvu.ico
+UninstallDisplayIcon={app}\{#MyAppExeName}
+UninstallDisplayName={#MyAppFullName}
+WizardStyle=modern
+WizardImageFile=wizard_sidebar.bmp
+WizardSmallImageFile=wizard_small.bmp
+Compression=lzma2/max
+SolidCompression=yes
+LZMAUseSeparateProcess=yes
+CloseApplications=yes
+RestartApplications=no
+
+[Languages]
+Name: "turkish"; MessagesFile: "compiler:Languages\Turkish.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "Masaüstüne kısayol simgesi oluştur"; GroupDescription: "Ek Kısayollar:"
+Name: "startupicon"; Description: "Windows açıldığında sistem tepsisinde (görev çubuğunda) hazır başlat"; GroupDescription: "Başlangıç Seçenekleri:"; Flags: unchecked
+
+[Files]
+Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#ProjectRoot}\01_NotDefteri_Kaynaklari\*"; DestDir: "{app}\Sources"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#ProjectRoot}\03_NotebookLM_Yuklemeye_Hazir\*"; DestDir: "{app}\NotebookLM_Hazir"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "prereqs\MicrosoftEdgeWebview2Setup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: NeedsWebView2Runtime
+
+[Icons]
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\Assets\fsmvu.ico"; AppUserModelID: "FSMVU.OgrenciIsleri.MevzuatAsistani.1"
+Name: "{group}\{#MyAppName} Kaldır"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\Assets\fsmvu.ico"; AppUserModelID: "FSMVU.OgrenciIsleri.MevzuatAsistani.1"; Tasks: desktopicon
+Name: "{userstartup}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\Assets\fsmvu.ico"; Tasks: startupicon
+
+[Run]
+Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "Microsoft Edge WebView2 bileşeni kuruluyor..."; Flags: waituntilterminated runhidden; Check: NeedsWebView2Runtime
+; Interactive install launch checkbox
+Filename: "{app}\{#MyAppExeName}"; Description: "{#MyAppName} uygulamasını şimdi başlat"; Flags: nowait postinstall skipifsilent
+; Silent auto-update automatic relaunch (only when /RELAUNCH=1 is passed by UpdateService)
+Filename: "{app}\{#MyAppExeName}"; Flags: nowait skipifnotsilent; Check: ShouldAutoRelaunch
+
+[Code]
+function IsWebView2Installed(): Boolean;
+var
+  Ver: String;
+begin
+  Result := False;
+  if RegQueryStringValue(HKLM, 'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Ver) then
+    Result := (Ver <> '') and (Ver <> '0.0.0.0');
+  if not Result then
+    if RegQueryStringValue(HKLM, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Ver) then
+      Result := (Ver <> '') and (Ver <> '0.0.0.0');
+  if not Result then
+    if RegQueryStringValue(HKCU, 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Ver) then
+      Result := (Ver <> '') and (Ver <> '0.0.0.0');
+end;
+
+function NeedsWebView2Runtime(): Boolean;
+begin
+  Result := not IsWebView2Installed();
+end;
+
+function ShouldAutoRelaunch(): Boolean;
+begin
+  Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
+end;

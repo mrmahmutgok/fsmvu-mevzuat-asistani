@@ -1,0 +1,920 @@
+{
+  "https://ogrenci.fsm.edu.tr/": {
+    "status": 200,
+    "final_url": "https://ogrenci.fsm.edu.tr/",
+    "count": 41,
+    "links": [
+      {
+        "url": "https://ogrenci.fsm.edu.tr/Ogrenci-Isleri-Genel-Bilgiler--Gorev-Tanimi",
+        "label": "Görev Tanımı"
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/Ogrenci-Isleri-Genel--Daire-Baskanimizin-Mesaji",
+        "label": "Direktörümüzün Mesajı"
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/Ogrenci-Isleri-Genel-Bilgiler--Ogrenci-Isleri",
+        "label": "Ekibimiz"
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/Ogrenci-Isleri-Genel-Bilgiler--Kampusler",
+        "label": "Kampüsler"
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/Ogrenci-Isleri-Akademik-Bilgiler",
+        "label": "Akademik Bilgiler"
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/Ogrenci-Isleri-Direktorlugu-Akademik-Takvim--2026-2027-Akademik-Takvim",
+        "label": "2026-2027 Akademik Takvim"
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/Ogrenci-Isleri-Daire-Baskanligi-Akademik-Takvim--2025-2026-Akademik-Takvim",
+        "label": "2025-2026 Akademik Takvim"
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/Ogrenci-Isleri-Daire-Baskanligi-Akademik-Takvim--2025-2025-Akademik-Takvim",
+        "label": "2024-2025 Akademik Takvim"
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/Ogrenci-Isleri-Daire-Baskanligi-Akademik-Takvim--2023-2024-Akademik-Takvim",
+        "label": "2023-2024 Akademik Takvim"
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/Ogrenci-Isleri-Daire-Baskanligi-Akademik-Takvim--2022-2023-Akademik-Takvim",
+        "label": "2022-2023 Akademik Takvim"
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/Ogrenci-Isleri-Daire-Baskanligi-Akademik-Takvim--2021-2022-Akademik-Takvim",
+        "label": "2021-2022 Akademik Takvim"
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/Ogrenci-Isleri-Burslar-ve-Ucretler--Kayit-Evraklari",
+        "label": "Banka Hesap Bilgileri"
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/Ogrenci-Isleri-Daire-Baskanligi-Ucretler-Banka--Tumer-Banka-Hesap-Bilgileri",
+        "label": "Tümer Banka Hesap Bilgileri"
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/Ogrenci-Isleri-Mevzuatlar--Yonetmelikler-",
+        "label": "Yönetmelikler"
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/Ogrenci-Isleri-Mevzuatlar--Yonergeler",
+        "label": "Yönergeler"
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/Ogrenci-Isleri-Mevzuat--Usul-ve-Esaslar",
+        "label": "Usul ve Esaslar"
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/Ogrenci-Isleri-Daire-Baskanligi--FSMVU-Burslari",
+        "label": "FSMVÜ Bursları"
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/Ogrenci-Isleri-Daire-Baskanligi-Taban-Tavan-Puan--Oss-Yks-Taban-Tavan-Puan",
+        "label": "ÖSS/YKS Taban-Tavan Puan"
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/Ogrenci-Isleri-Daire-Baskanligi-Taban-Tavan-Puan--Dgs-Taban-Tavan-Puan",
+        "label": "DGS Taban-Tavan Puan"
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/Ogrenci-Isleri-Daire-Baskanligi--Yatay-Gecis",
+        "label": "Yatay Geçiş"
+      },
+      {
+        "url": "http://www.fsm.edu.tr/resim/Dosya/Yetenek_Kapisi2023-09-27-03-29-57pm.pdf",
+        "label": ""
+      },
+      {
+        "url": "http://kys.fsm.edu.tr/dokuman/egitim-ogretim-formlari",
+        "label": "--> Formlar ve Dilekçeler"
+      },
+      {
+        "url": "http://ogrenci.fsm.edu.tr/Ogrenci-Isleri--Ders-Icerikleri",
+        "label": "--> Ders İçerikleri ve Müfredat"
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/Ogrenci-Isleri--Ogrenci-No--Diploma-Sorgulama",
+        "label": "--> Öğrenci No. / Diploma Sorgulama"
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/duyuru/Guz-Yariyili-Final-Sinav-Takvimi2026-12-08-14-09-16pm",
+        "label": "Güz Yarıyılı Final Sınav Takvimi"
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/duyuru/Akademik-Basari-Bursu-Almaya-Hak-Kazanan-Ogrenciler-Aciklandi2026-11-18-14-12-38pm",
+        "label": "Akademik Başarı Bursu Almaya Hak Kazanan Öğrenciler Açıklandı."
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/duyuru/2026-2027-Egitim-Ogretim-Yili-DGS-Ek-Yerlestirme-Kayit-Islemleri2026-11-02-14-19-33pm",
+        "label": "2026-2027 Eğitim-Öğretim Yılı DGS Ek Yerleştirme Kayıt İşlemleri"
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/duyuru/2026-YKS-Ek-Yerlestirmeleri-Icin-Mazeretli-Kayit-Basvurularinin-Alinmasi2026-10-09-14-04-16pm",
+        "label": "2026 YKS Ek Yerleştirmeleri İçin Mazeretli Kayıt Başvurularının Alınması"
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/duyuru/Mazeretli-Ders-Kayit-Islemleri2026-09-29-13-18-53pm",
+        "label": "Mazeretli Ders Kayıt İşlemleri"
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/duyuru/Universitemiz-Programlarini-Ek-Yerlestirme-ile-Kazanan-Ogrencilerin-Kayit-Islemleri2026-09-28-13-50-38pm",
+        "label": "Üniversitemiz Programlarını Ek Yerleştirme ile Kazanan Öğrencilerin Kayıt İşlemleri"
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/duyuru/Geleneksel-Turk-Sanatlari-Bolumu-Ozel-Yetenek-Sinavi-Ek-Yerlestirme-Sonuclari2026-09-24-13-30-33pm",
+        "label": "Geleneksel Türk Sanatları Bölümü Özel Yetenek Sınavı Ek Yerleştirme Sonuçları"
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/duyuru/Ozel-Yetenek-Sinavi-Ek-Yerlestirme-Basvurulari2026-09-17-14-36-16pm",
+        "label": "Özel Yetenek Sınavı Ek Yerleştirme Başvuruları"
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/duyuru/2026-2027-Egitim-Ogretim-Yili-Guz-Yariyili-Ders-Kaydi-Ders-Ekle-Birak-Haftasi-Pedagojik-Formasyon-Egitimi-ve-Ders-Programi2026-09-15-14-44-34pm",
+        "label": "2026-2027 Eğitim Öğretim Yılı, Güz Yarıyılı Ders Kaydı, Ders Ekle Bırak Haftası, Pedagojik Formasyon Eğitimi ve Ders Programı"
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/duyuru/Cift-Anadal-Programi-ve-Yandal-Programina-Kayit-Hakki-Kazananlar2026-09-15-12-46-55pm",
+        "label": "Çift Anadal Programı ve Yandal Programına Kayıt Hakkı Kazananlar"
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/duyuru/2026-2027-Egitim-Ogretim-Yili-DGS-Kayit-Islemleri2026-09-14-10-49-02am",
+        "label": "2026-2027 Eğitim-Öğretim Yılı DGS Kayıt İşlemleri"
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/duyuru/2025-2026-Egitim-Ogretim-Yili-Yaz-Okulu-Sonrasi-Tek-Ders-Sinavlari2026-09-08-12-01-39pm",
+        "label": "2025-2026 Eğitim Öğretim Yılı Yaz Okulu Sonrası Tek Ders Sınavları"
+      },
+      {
+        "url": "http://acikerisim.fsm.edu.tr/",
+        "label": "FSM Kurumsal Akademik Arşiv"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/akademik/fakulteler",
+        "label": "Fakülteler"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/akademik/enstituler",
+        "label": "Enstitüler"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/akademik/yuksek-okullar",
+        "label": "Yüksekokullar"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/akademik/uygulama-ve-arastirma-merkezleri",
+        "label": "Uygulama ve Araştırma Merkezleri"
+      }
+    ]
+  },
+  "https://www.fsm.edu.tr/yonetmelikler": {
+    "status": 200,
+    "final_url": "https://www.fsm.edu.tr/yonetmelikler",
+    "count": 39,
+    "links": [
+      {
+        "url": "https://ogrenci.fsm.edu.tr/Ogrenci-Isleri-Direktorlugu-Akademik-Takvim--2026-2027-Akademik-Takvim",
+        "label": "Akademik Takvim"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/Kanunlar",
+        "label": "Mevzuat"
+      },
+      {
+        "url": "https://obs.fsm.edu.tr/foroibs/akademik/login.aspx",
+        "label": "Akademik Otomasyona Giriş"
+      },
+      {
+        "url": "https://apedia.fsm.edu.tr/",
+        "label": "Akademik Veri Sistemi"
+      },
+      {
+        "url": "https://forms.fsm.edu.tr/akademisyen-cv-havuzu-formu",
+        "label": "Akademik CV Havuzu"
+      },
+      {
+        "url": "http://www.fsm.edu.tr/resim/Dosya/FSMVU_Organizasyon_Semasi_112026-07-31-11-16-01am.pdf",
+        "label": "Organizasyon Şeması"
+      },
+      {
+        "url": "http://www.fsm.edu.tr/resim/Dosya/FSMVU_Stratejik_Plan_242024-08-13-02-41-35pm.072024-08-13-02-41-35pm.2024_revize12024-08-13-02-41-35pm.pdf",
+        "label": "Stratejik Plan"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/dis-kaynakli-mevzuat",
+        "label": "DIŞ KAYNAKLI MEVZUAT"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/Yonetmelikler",
+        "label": "FSMVÜ YÖNETMELİKLERİ"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/Yonergeler",
+        "label": "FSMVÜ YÖNERGELERİ"
+      },
+      {
+        "url": "http://kalite.fsm.edu.tr/dokuman/formlar",
+        "label": "DOKÜMANTASYON SİSTEMİ"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/I1-FR400-ILGILI-KISI-BASVURU-FORMU",
+        "label": "- İLGİLİ KİŞİ BAŞVURU FORMU"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/AkademikCVHavuzu",
+        "label": "Akademik CV Havuzu"
+      },
+      {
+        "url": "https://acikerisim.fsm.edu.tr/xmlui/",
+        "label": "FSMVÜ Akademik Arşiv"
+      },
+      {
+        "url": "http://www.fsm.edu.tr/resim/Dosya/Turk_Patent_Kurumu_FSMVU2025-10-13-02-56-44pm.pdf",
+        "label": "Patent & Faydalı Model"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/-FSMVUDE-ARASTIRMA-Destek-Programlar--Akademik-Tesvik-Uygulamasi",
+        "label": "Akademik Teşvik Uygulaması"
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/Ogrenci-Isleri-Akademik-Bilgiler",
+        "label": "Akademik Bilgiler"
+      },
+      {
+        "url": "http://ogrenci.fsm.edu.tr/Ogrenci-Isleri-Mevzuatlar--Yonetmelikler-",
+        "label": "Mevzuat"
+      },
+      {
+        "url": "https://aday.fsm.edu.tr/Burslar-Indirimler--Universiteye-Giris-Burslari",
+        "label": "Burslar ve İndirimler"
+      },
+      {
+        "url": "https://aday.fsm.edu.tr/Egitim--Yandal",
+        "label": "Yandal"
+      },
+      {
+        "url": "https://aday.fsm.edu.tr/Egitim--Yatay-Gecis",
+        "label": "Yatay Geçiş"
+      },
+      {
+        "url": "https://www.mevzuat.gov.tr/mevzuat?MevzuatNo=38789&MevzuatTur=8&MevzuatTertip=5",
+        "label": "- Önlisans ve Lisans Eğitim ve Öğretim Yönetmeliği"
+      },
+      {
+        "url": "https://www.mevzuat.gov.tr/Metin.Aspx?MevzuatKod=8.5.31528&MevzuatIliski=0&sourceXmlSearch=",
+        "label": "- Lisansüstü Eğitim ve Öğretim Yönetmeliği"
+      },
+      {
+        "url": "https://www.mevzuat.gov.tr/Metin.Aspx?MevzuatKod=8.5.19726&MevzuatIliski=0&sourceXmlSearch=",
+        "label": "- Alüminyum Test Eğitim Uygulama Ve Araştırma Merkezi Yönetmeliği"
+      },
+      {
+        "url": "https://www.mevzuat.gov.tr/mevzuat?MevzuatNo=38842&MevzuatTur=8&MevzuatTertip=5",
+        "label": "- Biyomedikal Elektronik Tasarım Uygulama ve Araştırma Merkezi Yönetmeliği"
+      },
+      {
+        "url": "https://www.mevzuat.gov.tr/mevzuat?MevzuatNo=34323&MevzuatTur=8&MevzuatTertip=5",
+        "label": "- Eğitimde Mükemmeliyet Uygulama ve Araştırma Merkezi Yönetmeliği"
+      },
+      {
+        "url": "https://www.mevzuat.gov.tr/Metin.Aspx?MevzuatKod=8.5.32672&MevzuatIliski=0&sourceXmlSearch=",
+        "label": "- İslamî Sanatlar Uygulama ve Araştırma Merkezi Yönetmeliği"
+      },
+      {
+        "url": "https://www.mevzuat.gov.tr/Metin.Aspx?MevzuatKod=8.5.24587&MevzuatIliski=0&sourceXmlSearch=",
+        "label": "- Orta Doğu ve Afrika Araştırmaları Uygulama ve Araştırma Merkezi Yönetmeliği"
+      },
+      {
+        "url": "https://www.mevzuat.gov.tr/mevzuat?MevzuatNo=34324&MevzuatTur=8&MevzuatTertip=5",
+        "label": "- Psikolojik Danışma ve Rehberlik Uygulama ve Araştırma Merkezi Yönetmeliği"
+      },
+      {
+        "url": "https://www.mevzuat.gov.tr/Metin.Aspx?MevzuatKod=8.5.14755&MevzuatIliski=0&sourceXmlSearch=",
+        "label": "- Sürekli Eğitim Uygulama ve Araştırma Merkezi Yönetmeliği"
+      },
+      {
+        "url": "https://www.mevzuat.gov.tr/Metin.Aspx?MevzuatKod=8.5.17150&MevzuatIliski=0&sourceXmlSearch=",
+        "label": "- Türkçe ve Yabancı Diller Öğretimi Uygulama ve Araştırma Merkezi Yönetmeliği"
+      },
+      {
+        "url": "https://www.mevzuat.gov.tr/Metin.Aspx?MevzuatKod=8.5.24375&MevzuatIliski=0&sourceXmlSearch=",
+        "label": "- Uzaktan Eğitim Uygulama ve Araştırma Merkezi Yönetmeliği"
+      },
+      {
+        "url": "https://www.mevzuat.gov.tr/Metin.Aspx?MevzuatKod=8.5.19579&MevzuatIliski=0&sourceXmlSearch=",
+        "label": "- Vakıf Kültür Varlıklarını Koruma Uygulama ve Araştırma Merkezi Yönetmeliği"
+      },
+      {
+        "url": "https://www.mevzuat.gov.tr/mevzuat?MevzuatNo=34595&MevzuatTur=8&MevzuatTertip=5",
+        "label": "- Yazma Eserler Uygulama ve Araştırma Merkezi Yönetmeliği"
+      },
+      {
+        "url": "http://acikerisim.fsm.edu.tr/",
+        "label": "FSM Kurumsal Akademik Arşiv"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/akademik/fakulteler",
+        "label": "Fakülteler"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/akademik/enstituler",
+        "label": "Enstitüler"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/akademik/yuksek-okullar",
+        "label": "Yüksekokullar"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/akademik/uygulama-ve-arastirma-merkezleri",
+        "label": "Uygulama ve Araştırma Merkezleri"
+      }
+    ]
+  },
+  "https://www.fsm.edu.tr/yonergeler": {
+    "status": 200,
+    "final_url": "https://www.fsm.edu.tr/yonergeler",
+    "count": 68,
+    "links": [
+      {
+        "url": "https://ogrenci.fsm.edu.tr/Ogrenci-Isleri-Direktorlugu-Akademik-Takvim--2026-2027-Akademik-Takvim",
+        "label": "Akademik Takvim"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/Kanunlar",
+        "label": "Mevzuat"
+      },
+      {
+        "url": "https://obs.fsm.edu.tr/foroibs/akademik/login.aspx",
+        "label": "Akademik Otomasyona Giriş"
+      },
+      {
+        "url": "https://apedia.fsm.edu.tr/",
+        "label": "Akademik Veri Sistemi"
+      },
+      {
+        "url": "https://forms.fsm.edu.tr/akademisyen-cv-havuzu-formu",
+        "label": "Akademik CV Havuzu"
+      },
+      {
+        "url": "http://www.fsm.edu.tr/resim/Dosya/FSMVU_Organizasyon_Semasi_112026-07-31-11-16-01am.pdf",
+        "label": "Organizasyon Şeması"
+      },
+      {
+        "url": "http://www.fsm.edu.tr/resim/Dosya/FSMVU_Stratejik_Plan_242024-08-13-02-41-35pm.072024-08-13-02-41-35pm.2024_revize12024-08-13-02-41-35pm.pdf",
+        "label": "Stratejik Plan"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/dis-kaynakli-mevzuat",
+        "label": "DIŞ KAYNAKLI MEVZUAT"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/Yonetmelikler",
+        "label": "FSMVÜ YÖNETMELİKLERİ"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/Yonergeler",
+        "label": "FSMVÜ YÖNERGELERİ"
+      },
+      {
+        "url": "http://kalite.fsm.edu.tr/dokuman/formlar",
+        "label": "DOKÜMANTASYON SİSTEMİ"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/I1-FR400-ILGILI-KISI-BASVURU-FORMU",
+        "label": "- İLGİLİ KİŞİ BAŞVURU FORMU"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/AkademikCVHavuzu",
+        "label": "Akademik CV Havuzu"
+      },
+      {
+        "url": "https://acikerisim.fsm.edu.tr/xmlui/",
+        "label": "FSMVÜ Akademik Arşiv"
+      },
+      {
+        "url": "http://www.fsm.edu.tr/resim/Dosya/Turk_Patent_Kurumu_FSMVU2025-10-13-02-56-44pm.pdf",
+        "label": "Patent & Faydalı Model"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/-FSMVUDE-ARASTIRMA-Destek-Programlar--Akademik-Tesvik-Uygulamasi",
+        "label": "Akademik Teşvik Uygulaması"
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/Ogrenci-Isleri-Akademik-Bilgiler",
+        "label": "Akademik Bilgiler"
+      },
+      {
+        "url": "http://ogrenci.fsm.edu.tr/Ogrenci-Isleri-Mevzuatlar--Yonetmelikler-",
+        "label": "Mevzuat"
+      },
+      {
+        "url": "https://aday.fsm.edu.tr/Burslar-Indirimler--Universiteye-Giris-Burslari",
+        "label": "Burslar ve İndirimler"
+      },
+      {
+        "url": "https://aday.fsm.edu.tr/Egitim--Yandal",
+        "label": "Yandal"
+      },
+      {
+        "url": "https://aday.fsm.edu.tr/Egitim--Yatay-Gecis",
+        "label": "Yatay Geçiş"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/-Mevzuat-Yonergeler--Akademik-Personel-Performans-Yonergesi",
+        "label": "- Akademik Personel Performans Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/-Mevzuat-FSMVU-YONERGELERI--Akademik-Tesvik-Yonergesi",
+        "label": "- Akademik Teşvik Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/-Mevzuat-FSMVU-YONERGELERI--ARAPCA-HAZIRLIK-PROGRAMI-EGITIM-VE-OGRETIM-YONERGESI",
+        "label": "- Arapça Hazırlık Programı Eğitim ve Öğretim Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/-Mevzuat-FSMVU-YONERGELERI--Arastirma-ve-Laboratuvar-Analiz-Destek-Fonu-Uygulama-Yonergesi-",
+        "label": "- Araştırma ve Laboratuvar Analiz Destek Fonu Uygulama Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/-Mevzuat-FSMVU-YONERGELERI--Bagimlilikla-Mucadele-Komisyonu-Yonergesi",
+        "label": "- Bağımlılıkla Mücadele Komisyonu Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/Mevzuat-Yonergeler--Bilimsel-Arastirma-Projeleri-Yonergesi",
+        "label": "- Bilimsel Araştırma Projeleri (BAP) Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/-Mevzuat-Yonergeler--Yayin-Yonergesi",
+        "label": "- Bilimsel Yayınlar ve Yayınevi Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/Burs-Yonergesi",
+        "label": "- Burs Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/-Mevzuat-Yonergeler--FSMVU-Cap-Yonergesi",
+        "label": "- Çift Anadal Programı (ÇAP) Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/-Mevzuat-FSMVU-YONERGELERI--Danisma-Kurullari-Yonergesi",
+        "label": "- Danışma Kurulları Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/-Mevzuat-Yonergeler--Demirbas-Yonergesi",
+        "label": "- Demirbaş Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/-Mevzuat-FSMVU-YONERGELERI--Dikey-Gecis-Yonergesi",
+        "label": "- Dikey Geçiş Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/-Mevzuat-YONERGELER-Dil-Egitimi-Akademik-Performans-Yonergesi",
+        "label": "- Dil Eğitimi Akademik Performans Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/-Mevzuat-Yonergeler--Diploma-Yonergesi",
+        "label": "- Diploma, Diploma Defteri, Mezuniyet Belgesi ve Sertifika Düzenleme Esasları Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/-Mevzuat-FSMVU-YONERGELERI--Doktora-Derecesine-Sahip-Nitelikli-Arastirmacilarin-Universitemizde-Kismi-Zamanli-Gorevlendirilme-Yonergesi",
+        "label": "- Doktora Derecesine Sahip Nitelikli Araştırmacıların Üniversitemizde Kısmı Zamanlı Görevlendirilme Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/-Mevzuat-FSMVU-YONERGELERI--Enerji-Birimi-Yonergesi",
+        "label": "- Enerji Yönetim Birimi Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/FSMVU-Engelli-Ogrenci-Birimi-Yonergesi",
+        "label": "- Engelsiz FSMVÜ Birim Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/Mevzuat-Yonergeler--FSMH-Yonergesi",
+        "label": "- Fikri-Sınai Mülkiyet Haklarının Yönetimine ve Teknoloji Transferine İlişkin Yönerge"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/-Mevzuat-FSMVU-YONERGELERI--Idari-Personel-Yonergesi",
+        "label": "- İdari Personel Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/Mevzuat-FSMVU-YONERGELERI--Iktisadi-Isletme-Yonergesi",
+        "label": "- İktisadi İşletme Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/Mevzuat-Yonergeler-Ingilizce-Hazirlik-Programi-Egitim-ve-Ogretim-Yonergesi",
+        "label": "- İngilizce Hazırlık Programı Eğitim ve Öğretim Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/-Mevzuat-FSMVU-YONERGELERI--Is-Sagligi-ve-Guvenligi-Ic-Yonergesi",
+        "label": "- İş Sağlığı ve Güvenliği İç Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/-Mevzuat-Yonergeler--FSMVU-Kalite-Guvencesi-Yonergesi",
+        "label": "- Kalite Güvencesi Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/FSMVU-Kismi-Zamanli-Ogrenci-Calistirma-Yonergesi",
+        "label": "- Kısmi Zamanlı Öğrenci Çalıştırma Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/FSMVU-Kurum-Ici-ve-Kurumlararasi-Yatay-Gecis-Yonergesi",
+        "label": "- Kurum İçi ve Kurumlararası Yatay Geçiş Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/-Mevzuat-Yonergeler--FSMVU-Kutuphane-Yonergesi",
+        "label": "- Kütüphane Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/FSMVU-Ogrenci-Konseyi-Yonergesi",
+        "label": "- Öğrenci Konseyi Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/FSMVU-Ogrenci-Kulupleri-Yonergesi",
+        "label": "- Öğrenci Kulüpleri Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/Mevzuat-YONERGELER-Ogretim-Elemanlarinin-Ders-Yukleri-ve-Ek-Ders-Ucreti-Uygulama-Yonergesi",
+        "label": "- Öğretim Elemanlarının Ders Yükleri ve Ek Ders Ücreti Uygulama Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/-Mevzuat-FSMVU-YONERGELERI--Ogretim-Uyeligine-Yukseltilme-ve-Atanma-Yonergesi",
+        "label": "- Öğretim Üyeliğine Yükseltilme ve Atanma Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/Onlisans-ve-Lisans-Programlarina-Yurtdisindan-Ogrenci-Kabul-Yonergesi",
+        "label": "- Önlisans ve Lisans Programlarına Yurtdışından Öğrenci Kabul Yönergesi̇"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/FSMVU-MYO-Staj-Yonergesi",
+        "label": "- Önlisans ve Lisans Staj Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/-Mevzuat-FSMVU-YONERGELERI--Pedagojik-Formasyon-Egitimi-Sertifika-Program",
+        "label": "- Pedagojik Formasyon Eğitimi Sertifika Programı Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/-Mevzuat-FSMVU-YONERGELERI--Program-Acma-Kapatma-Gozden-Gecirme-Mufredat-Olusturma-ve-Guncelleme-Yonergesi",
+        "label": "- Program Açma, Kapatma, Gözden Geçirme, Müfredat Oluşturma ve Güncelleme Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/-Mevzuat-FSMVU-YONERGELERI--Ulusal-ve-Uluslararasi-Yarismalar-Komisyonu-Yonergesi",
+        "label": "- Ulusal ve Uluslararası Yarışmalar Komisyonu Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/-Mevzuat-FSMVU-YONERGELERI--Sifir-Atik-Yonergesi",
+        "label": "- Sıfır Atık Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/-Mevzuat-FSMVU-YONERGELERI--Sosyal-Transkript-Yonergesi",
+        "label": "- Sosyal Transkript Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/-Mevzuat-Yonergeler--FSMVU-TTO-Yonergesi",
+        "label": "- Teknoloji Transfer Ofisi Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/FSMVU-Uluslararasi-Ogrencilerin-Onlisans-Lisans-Kayit-Kabul-Yonergesi",
+        "label": "- Uluslararası Öğrencilerin Lisansüstü Programlarına Kabul Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/-Mevzuat-Yonergeler--ULUSLARARASI-PROGRAMLAR-KOORDINATORLUGU-YONERGESI",
+        "label": "- Uluslararası Programlar Koordinatörlüğü Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/FSMVU-Yandal-Yonergesi",
+        "label": "- Yandal Programı Yönergesi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/-Mevzuat-Yonergeler--FSMVU-Yaz-Okulu-Yonergesi",
+        "label": "- Yaz Öğretimi Yönergesi"
+      },
+      {
+        "url": "http://acikerisim.fsm.edu.tr/",
+        "label": "FSM Kurumsal Akademik Arşiv"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/akademik/fakulteler",
+        "label": "Fakülteler"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/akademik/enstituler",
+        "label": "Enstitüler"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/akademik/yuksek-okullar",
+        "label": "Yüksekokullar"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/akademik/uygulama-ve-arastirma-merkezleri",
+        "label": "Uygulama ve Araştırma Merkezleri"
+      }
+    ]
+  },
+  "https://www.fsm.edu.tr/usul-ve-esaslar": {
+    "status": 200,
+    "final_url": "https://www.fsm.edu.tr/",
+    "count": 36,
+    "links": [
+      {
+        "url": "https://ogrenci.fsm.edu.tr/Ogrenci-Isleri-Direktorlugu-Akademik-Takvim--2026-2027-Akademik-Takvim",
+        "label": "Akademik Takvim"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/Kanunlar",
+        "label": "Mevzuat"
+      },
+      {
+        "url": "https://obs.fsm.edu.tr/foroibs/akademik/login.aspx",
+        "label": "Akademik Otomasyona Giriş"
+      },
+      {
+        "url": "https://apedia.fsm.edu.tr/",
+        "label": "Akademik Veri Sistemi"
+      },
+      {
+        "url": "https://forms.fsm.edu.tr/akademisyen-cv-havuzu-formu",
+        "label": "Akademik CV Havuzu"
+      },
+      {
+        "url": "http://www.fsm.edu.tr/resim/Dosya/FSMVU_Organizasyon_Semasi_112026-07-31-11-16-01am.pdf",
+        "label": "Organizasyon Şeması"
+      },
+      {
+        "url": "http://www.fsm.edu.tr/resim/Dosya/FSMVU_Stratejik_Plan_242024-08-13-02-41-35pm.072024-08-13-02-41-35pm.2024_revize12024-08-13-02-41-35pm.pdf",
+        "label": "Stratejik Plan"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/dis-kaynakli-mevzuat",
+        "label": "DIŞ KAYNAKLI MEVZUAT"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/Yonetmelikler",
+        "label": "FSMVÜ YÖNETMELİKLERİ"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/Yonergeler",
+        "label": "FSMVÜ YÖNERGELERİ"
+      },
+      {
+        "url": "http://kalite.fsm.edu.tr/dokuman/formlar",
+        "label": "DOKÜMANTASYON SİSTEMİ"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/I1-FR400-ILGILI-KISI-BASVURU-FORMU",
+        "label": "- İLGİLİ KİŞİ BAŞVURU FORMU"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/AkademikCVHavuzu",
+        "label": "Akademik CV Havuzu"
+      },
+      {
+        "url": "https://acikerisim.fsm.edu.tr/xmlui/",
+        "label": "FSMVÜ Akademik Arşiv"
+      },
+      {
+        "url": "http://www.fsm.edu.tr/resim/Dosya/Turk_Patent_Kurumu_FSMVU2025-10-13-02-56-44pm.pdf",
+        "label": "Patent & Faydalı Model"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/-FSMVUDE-ARASTIRMA-Destek-Programlar--Akademik-Tesvik-Uygulamasi",
+        "label": "Akademik Teşvik Uygulaması"
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/Ogrenci-Isleri-Akademik-Bilgiler",
+        "label": "Akademik Bilgiler"
+      },
+      {
+        "url": "http://ogrenci.fsm.edu.tr/Ogrenci-Isleri-Mevzuatlar--Yonetmelikler-",
+        "label": "Mevzuat"
+      },
+      {
+        "url": "https://aday.fsm.edu.tr/Burslar-Indirimler--Universiteye-Giris-Burslari",
+        "label": "Burslar ve İndirimler"
+      },
+      {
+        "url": "https://aday.fsm.edu.tr/Egitim--Yandal",
+        "label": "Yandal"
+      },
+      {
+        "url": "https://aday.fsm.edu.tr/Egitim--Yatay-Gecis",
+        "label": "Yatay Geçiş"
+      },
+      {
+        "url": "https://portal.fsm.edu.tr/login?form=student",
+        "label": "Öğrenci Online İşlemler"
+      },
+      {
+        "url": "https://portal.fsm.edu.tr/login?form=staff",
+        "label": "Kurumsal Online İşlemler"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/Tum-Duyuru-Arsivi/ogrenci-isleri-direktorlugu",
+        "label": "Öğrenci İşleri Direktörlüğü"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/duyuru/Guz-Yariyili-Final-Sinav-Takvimi2026-12-08-14-09-16pm",
+        "label": "Güz Yarıyılı Final Sınav Takvimi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/duyuru/Akademik-Basari-Bursu-Almaya-Hak-Kazanan-Ogrenciler-Aciklandi2026-11-18-14-12-38pm",
+        "label": "Akademik Başarı Bursu Almaya Hak Kazanan Öğrenciler Açıklandı."
+      },
+      {
+        "url": "https://www.fsm.edu.tr/duyuru/2026-2027-Egitim-Ogretim-Yili-DGS-Ek-Yerlestirme-Kayit-Islemleri2026-11-02-14-19-33pm",
+        "label": "2026-2027 Eğitim-Öğretim Yılı DGS Ek Yerleştirme Kayıt İşlemleri"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/duyuru/2026-YKS-Ek-Yerlestirmeleri-Icin-Mazeretli-Kayit-Basvurularinin-Alinmasi2026-10-09-14-04-16pm",
+        "label": "2026 YKS Ek Yerleştirmeleri İçin Mazeretli Kayıt Başvurularının Alınması"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/duyuru/Mazeretli-Ders-Kayit-Islemleri2026-09-29-13-18-53pm",
+        "label": "Mazeretli Ders Kayıt İşlemleri"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/duyuru/Universitemiz-Programlarini-Ek-Yerlestirme-ile-Kazanan-Ogrencilerin-Kayit-Islemleri2026-09-28-13-50-38pm",
+        "label": "Üniversitemiz Programlarını Ek Yerleştirme ile Kazanan Öğrencilerin Kayıt İşlemleri"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/duyuru/Geleneksel-Turk-Sanatlari-Bolumu-Ozel-Yetenek-Sinavi-Ek-Yerlestirme-Sonuclari2026-09-24-13-30-33pm",
+        "label": "Geleneksel Türk Sanatları Bölümü Özel Yetenek Sınavı Ek Yerleştirme Sonuçları"
+      },
+      {
+        "url": "http://acikerisim.fsm.edu.tr/",
+        "label": "FSM Kurumsal Akademik Arşiv"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/akademik/fakulteler",
+        "label": "Fakülteler"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/akademik/enstituler",
+        "label": "Enstitüler"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/akademik/yuksek-okullar",
+        "label": "Yüksekokullar"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/akademik/uygulama-ve-arastirma-merkezleri",
+        "label": "Uygulama ve Araştırma Merkezleri"
+      }
+    ]
+  },
+  "https://www.fsm.edu.tr/mevzuat": {
+    "status": 200,
+    "final_url": "https://www.fsm.edu.tr/",
+    "count": 36,
+    "links": [
+      {
+        "url": "https://ogrenci.fsm.edu.tr/Ogrenci-Isleri-Direktorlugu-Akademik-Takvim--2026-2027-Akademik-Takvim",
+        "label": "Akademik Takvim"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/Kanunlar",
+        "label": "Mevzuat"
+      },
+      {
+        "url": "https://obs.fsm.edu.tr/foroibs/akademik/login.aspx",
+        "label": "Akademik Otomasyona Giriş"
+      },
+      {
+        "url": "https://apedia.fsm.edu.tr/",
+        "label": "Akademik Veri Sistemi"
+      },
+      {
+        "url": "https://forms.fsm.edu.tr/akademisyen-cv-havuzu-formu",
+        "label": "Akademik CV Havuzu"
+      },
+      {
+        "url": "http://www.fsm.edu.tr/resim/Dosya/FSMVU_Organizasyon_Semasi_112026-07-31-11-16-01am.pdf",
+        "label": "Organizasyon Şeması"
+      },
+      {
+        "url": "http://www.fsm.edu.tr/resim/Dosya/FSMVU_Stratejik_Plan_242024-08-13-02-41-35pm.072024-08-13-02-41-35pm.2024_revize12024-08-13-02-41-35pm.pdf",
+        "label": "Stratejik Plan"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/dis-kaynakli-mevzuat",
+        "label": "DIŞ KAYNAKLI MEVZUAT"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/Yonetmelikler",
+        "label": "FSMVÜ YÖNETMELİKLERİ"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/Yonergeler",
+        "label": "FSMVÜ YÖNERGELERİ"
+      },
+      {
+        "url": "http://kalite.fsm.edu.tr/dokuman/formlar",
+        "label": "DOKÜMANTASYON SİSTEMİ"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/I1-FR400-ILGILI-KISI-BASVURU-FORMU",
+        "label": "- İLGİLİ KİŞİ BAŞVURU FORMU"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/AkademikCVHavuzu",
+        "label": "Akademik CV Havuzu"
+      },
+      {
+        "url": "https://acikerisim.fsm.edu.tr/xmlui/",
+        "label": "FSMVÜ Akademik Arşiv"
+      },
+      {
+        "url": "http://www.fsm.edu.tr/resim/Dosya/Turk_Patent_Kurumu_FSMVU2025-10-13-02-56-44pm.pdf",
+        "label": "Patent & Faydalı Model"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/-FSMVUDE-ARASTIRMA-Destek-Programlar--Akademik-Tesvik-Uygulamasi",
+        "label": "Akademik Teşvik Uygulaması"
+      },
+      {
+        "url": "https://ogrenci.fsm.edu.tr/Ogrenci-Isleri-Akademik-Bilgiler",
+        "label": "Akademik Bilgiler"
+      },
+      {
+        "url": "http://ogrenci.fsm.edu.tr/Ogrenci-Isleri-Mevzuatlar--Yonetmelikler-",
+        "label": "Mevzuat"
+      },
+      {
+        "url": "https://aday.fsm.edu.tr/Burslar-Indirimler--Universiteye-Giris-Burslari",
+        "label": "Burslar ve İndirimler"
+      },
+      {
+        "url": "https://aday.fsm.edu.tr/Egitim--Yandal",
+        "label": "Yandal"
+      },
+      {
+        "url": "https://aday.fsm.edu.tr/Egitim--Yatay-Gecis",
+        "label": "Yatay Geçiş"
+      },
+      {
+        "url": "https://portal.fsm.edu.tr/login?form=student",
+        "label": "Öğrenci Online İşlemler"
+      },
+      {
+        "url": "https://portal.fsm.edu.tr/login?form=staff",
+        "label": "Kurumsal Online İşlemler"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/Tum-Duyuru-Arsivi/ogrenci-isleri-direktorlugu",
+        "label": "Öğrenci İşleri Direktörlüğü"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/duyuru/Guz-Yariyili-Final-Sinav-Takvimi2026-12-08-14-09-16pm",
+        "label": "Güz Yarıyılı Final Sınav Takvimi"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/duyuru/Akademik-Basari-Bursu-Almaya-Hak-Kazanan-Ogrenciler-Aciklandi2026-11-18-14-12-38pm",
+        "label": "Akademik Başarı Bursu Almaya Hak Kazanan Öğrenciler Açıklandı."
+      },
+      {
+        "url": "https://www.fsm.edu.tr/duyuru/2026-2027-Egitim-Ogretim-Yili-DGS-Ek-Yerlestirme-Kayit-Islemleri2026-11-02-14-19-33pm",
+        "label": "2026-2027 Eğitim-Öğretim Yılı DGS Ek Yerleştirme Kayıt İşlemleri"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/duyuru/2026-YKS-Ek-Yerlestirmeleri-Icin-Mazeretli-Kayit-Basvurularinin-Alinmasi2026-10-09-14-04-16pm",
+        "label": "2026 YKS Ek Yerleştirmeleri İçin Mazeretli Kayıt Başvurularının Alınması"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/duyuru/Mazeretli-Ders-Kayit-Islemleri2026-09-29-13-18-53pm",
+        "label": "Mazeretli Ders Kayıt İşlemleri"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/duyuru/Universitemiz-Programlarini-Ek-Yerlestirme-ile-Kazanan-Ogrencilerin-Kayit-Islemleri2026-09-28-13-50-38pm",
+        "label": "Üniversitemiz Programlarını Ek Yerleştirme ile Kazanan Öğrencilerin Kayıt İşlemleri"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/duyuru/Geleneksel-Turk-Sanatlari-Bolumu-Ozel-Yetenek-Sinavi-Ek-Yerlestirme-Sonuclari2026-09-24-13-30-33pm",
+        "label": "Geleneksel Türk Sanatları Bölümü Özel Yetenek Sınavı Ek Yerleştirme Sonuçları"
+      },
+      {
+        "url": "http://acikerisim.fsm.edu.tr/",
+        "label": "FSM Kurumsal Akademik Arşiv"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/akademik/fakulteler",
+        "label": "Fakülteler"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/akademik/enstituler",
+        "label": "Enstitüler"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/akademik/yuksek-okullar",
+        "label": "Yüksekokullar"
+      },
+      {
+        "url": "https://www.fsm.edu.tr/akademik/uygulama-ve-arastirma-merkezleri",
+        "label": "Uygulama ve Araştırma Merkezleri"
+      }
+    ]
+  },
+  "https://test.fatihsultan.edu.tr/tr/ogrenci-isleri-direktorlugu": {
+    "error": "HTTP Error 401: Unauthorized"
+  }
+}
