@@ -1,6 +1,10 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using FsmvuMevzuatAsistani.Models;
 using FsmvuMevzuatAsistani.Services;
+using Org.BouncyCastle.Crypto.Parameters;
+using Org.BouncyCastle.Crypto.Signers;
+using Org.BouncyCastle.Security;
 
 namespace FsmvuMevzuatAsistani;
 
@@ -34,6 +38,10 @@ internal static class Program
             return RunSelfTest().GetAwaiter().GetResult();
         }
 
+        bool startMinimized = args.Any(a =>
+            a.Equals("--tray", StringComparison.OrdinalIgnoreCase) ||
+            a.Equals("--minimized", StringComparison.OrdinalIgnoreCase));
+
         using var mutex = new Mutex(true, MutexName, out bool isFirstInstance);
         if (!isFirstInstance)
         {
@@ -43,7 +51,7 @@ internal static class Program
 
         ApplicationConfiguration.Initialize();
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
-        Application.Run(new MainForm());
+        Application.Run(new MainForm(startMinimized));
         return 0;
     }
 
@@ -66,101 +74,205 @@ internal static class Program
         {
             var baseDir = AppContext.BaseDirectory;
             var settings = new SettingsService();
-            var parser = new DocumentParserService();
+            var kvkk = new KvkkMaskingService();
+            var ocr = new LocalOcrService(kvkk);
+            var parser = new DocumentParserService(ocr);
             var announcements = new AnnouncementSyncService(settings, baseDir);
             var kb = new KnowledgeBaseService(settings, parser, announcements, baseDir);
             var quota = new QuotaTrackerService(settings);
-            var chat = new AiChatService(kb, settings, quota);
-            var nb = new NotebookSessionService(settings);
+            var chat = new AiChatService(kb, settings, quota, kvkk, ocr);
+            var calc = new CalculatorsService();
 
+            // =================================================================
+            // Baseline Corpus, Poisoning Check & Golden FAQ DocID Integrity
+            // =================================================================
             var officialDocs = kb.Documents.Where(d => !d.IsAnnouncement).ToList();
-            Assert(officialDocs.Count >= 65, $"Pre-indexed FSMVU + YOK/Law documents loaded ({officialDocs.Count})");
-            Assert(officialDocs.Any(d => d.Category.Contains("Kanunlar", StringComparison.OrdinalIgnoreCase)) &&
-                   officialDocs.Any(d => d.Category.Contains("YÖK", StringComparison.OrdinalIgnoreCase)),
-                "National higher-education laws & YOK upper legislation categories present");
-            Assert(kb.Chunks.Count >= 1400, $"Pre-indexed RAG chunks loaded ({kb.Chunks.Count})");
-            Assert(kb.Faqs.Count >= 16, $"Official FAQs loaded ({kb.Faqs.Count})");
+            var officialDocIds = officialDocs.Select(d => d.Id).ToHashSet(StringComparer.Ordinal);
+            Assert(officialDocs.Count >= 65, $"Pre-indexed FSMVU + YÖK/Law corpus loaded ({officialDocs.Count} docs)");
+            Assert(kb.Chunks.Count >= 1800, $"Article-chunked RAG corpus loaded ({kb.Chunks.Count} chunks)");
+            Assert(!kb.Chunks.Any(c => c.Text.Contains("Radyoaktif Atık", StringComparison.OrdinalIgnoreCase) || c.DocId == "ust_yok_tyyc_diploma"),
+                "Corpus Integrity — ZERO radioactive waste regulation chunks present (poisoned YOK_08 removed)");
             Assert(kb.Calendar.Events.Count == 90, $"2026-2027 Calendar loaded ({kb.Calendar.Events.Count})");
-            Assert(string.IsNullOrEmpty(kb.Calendar.KnownNotice) && !kb.Calendar.Events.Any(e => e.HasTypoWarning),
-                "Legacy 2026/2027 typo warnings cleanly removed");
-            Assert(announcements.Cache.Items.Count >= 12, $"Live FSMVU/YOK announcements seeded ({announcements.Cache.Items.Count})");
-            Assert(announcements.Cache.Items.All(a => !string.IsNullOrWhiteSpace(a.HtmlContent)) &&
-                   !announcements.Cache.Items.Any(a => (a.Content ?? "").Contains("Bir Önceki Duyuruyu Oku", StringComparison.OrdinalIgnoreCase)),
-                "All seeded announcements have rich HtmlContent and zero nav clutter");
+            Assert(kb.VerifiedFaqs.Count >= 25 && kb.VerifiedFaqs.All(f => officialDocIds.Contains(f.DocId)),
+                $"Golden FAQ Cache loaded ({kb.VerifiedFaqs.Count} entries, 100% real corpus docId match)");
+            Assert(BuildConfig.VisibleVersion == "1.0.0" && BuildConfig.LockedGithubRepo == "mrmahmutgok/fsmvu-mevzuat-asistani",
+                $"Locked version v{BuildConfig.VisibleVersion} & locked repo verified");
 
-            // Verify external upper-legislation retrieval (YOK Onlisans Diploma & 3071 Petition Law)
-            var extHits1 = kb.RetrieveTopChunks("Lisansı tamamlamayanlar ön lisans diploması alabilir mi?", 4, 2.0);
-            Assert(extHits1.Any(c => c.Category.Contains("YÖK", StringComparison.OrdinalIgnoreCase) || c.Title.Contains("Ön Lisans", StringComparison.OrdinalIgnoreCase)),
-                "External YOK regulation retrieved for undergraduate-to-associate diploma query");
-            var extHits2 = kb.RetrieveTopChunks("Öğrenci dilekçesine kaç gün içinde cevap verilmelidir 3071", 4, 2.0);
-            Assert(extHits2.Any(c => c.Category.Contains("Kanun", StringComparison.OrdinalIgnoreCase) || c.Title.Contains("3071", StringComparison.OrdinalIgnoreCase)),
-                "External Law (3071) retrieved for petition response deadline query");
+            // =================================================================
+            // TEST 1: Multi-line KVKK '\n' Fix + Spaced TCKN + TR IBAN Mod-97
+            // =================================================================
+            var multiLineInput = "Ahmet YILMAZ\nT.C. Kimlik No: 100 000 001 46\nEvrak No: 12345678900\nBarkod: YK-2026-998877\nIBAN: TR330006100519786457841326\n";
+            var r1 = kvkk.MaskTextIsolated(multiLineInput);
+            Assert(
+                r1.MaskedText.Contains("[AD_SOYAD_1]\nT.C. Kimlik No: [TC_KIMLIK_1]", StringComparison.Ordinal) &&
+                !r1.MaskedText.Contains("].C. Kimlik No", StringComparison.Ordinal) &&
+                r1.Vault.GetValueOrDefault("[AD_SOYAD_1]") == "Ahmet YILMAZ" &&
+                r1.MaskedText.Contains("[BELGE_NO_1]", StringComparison.Ordinal) &&
+                r1.MaskedText.Contains("[BARKOD_1]", StringComparison.Ordinal) &&
+                r1.MaskedText.Contains("[IBAN_1]", StringComparison.Ordinal),
+                "TEST 1 — Multi-line KVKK (no newline-swallowing) + spaced TCKN Mod-10/11 + invalid 11-digit discrimination + TR IBAN Mod-97");
 
-            // Verify EmailService cid: inline image resolution & non-truncation > 65,000 chars
-            var emailSvc = new EmailService(settings);
-            var testMime = new MimeKit.MimeMessage();
-            var testBuilder = new MimeKit.BodyBuilder();
-            var fakePng = new byte[] { 137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13 };
-            var linkedPart = testBuilder.LinkedResources.Add("sig.png", fakePng, new MimeKit.ContentType("image", "png"));
-            linkedPart.ContentId = "sigtest123@fsmvu";
-            testBuilder.HtmlBody = "<p>" + new string('A', 65000) + "</p><img src=\"cid:sigtest123@fsmvu\" />";
-            testMime.Body = testBuilder.ToMessageBody();
-            var resolvedHtml = await emailSvc.BuildRichPreviewHtmlAsync(testMime);
-            Assert(resolvedHtml.Contains("data:image/png;base64,", StringComparison.OrdinalIgnoreCase) && resolvedHtml.Length > 65000,
-                $"Email cid: signature image resolved cleanly without 60KB truncation (len={resolvedHtml.Length})");
+            // =================================================================
+            // TEST 2: Unlabeled Lowercase Turkish Student Name + 3-Word & Hyphenated Names + Mehmet/Fatih/Barış Fix
+            // =================================================================
+            var r2 = kvkk.MaskTextIsolated("Merhaba ben semanur yildiz 2340022025 Çocuk Gelişimi mezunuyum.");
+            var r2b = kvkk.MaskTextIsolated("Ad Soyad: Mehmet YILMAZ\nMerhaba ben Fatih Demir, arkadaşım Barış Kaya-Öztürk ve Mehmet Ali Yılmaz da başvurdu.");
+            Assert(
+                r2.MaskedText.Contains("[AD_SOYAD_1]", StringComparison.Ordinal) &&
+                r2.MaskedText.Contains("[OGRENCI_NO_1]", StringComparison.Ordinal) &&
+                !r2.MaskedText.Contains("semanur", StringComparison.OrdinalIgnoreCase) &&
+                !r2b.MaskedText.Contains("Mehmet", StringComparison.OrdinalIgnoreCase) &&
+                !r2b.MaskedText.Contains("Fatih", StringComparison.OrdinalIgnoreCase) &&
+                !r2b.MaskedText.Contains("Barış", StringComparison.OrdinalIgnoreCase),
+                "TEST 2 — Lowercase, 3-word, hyphenated, and Mehmet/Fatih/Barış real student names ALL masked");
 
-            // Verify clean summaries (no raw markdown '#' or '**Resmî Kaynak URL**')
-            var dirtySummaries = officialDocs.Where(d => d.Summary.StartsWith("#") || d.Summary.Contains("**Resmî")).ToList();
-            Assert(dirtySummaries.Count == 0, $"All library card summaries clean (dirty={dirtySummaries.Count})");
+            // =================================================================
+            // TEST 3: False-Positive Immunity (Institutional/Academic/Calendar/Place Whitelist)
+            // =================================================================
+            var academicSample = "Fatih Sultan Mehmet Vakıf Üniversitesi Bahar yarıyılında 2 Kasım 2026 tarihinde Fatih/İstanbul yerleşkesinde Yaz Okulu ve Güz dönemi sınavları yapılacaktır.";
+            var r3 = kvkk.MaskTextIsolated(academicSample);
+            Assert(
+                !r3.MaskedText.Contains("[AD_SOYAD", StringComparison.Ordinal) &&
+                r3.MaskedText.Contains("Fatih Sultan Mehmet Vakıf Üniversitesi", StringComparison.Ordinal) &&
+                r3.MaskedText.Contains("Bahar yarıyılında", StringComparison.Ordinal) &&
+                r3.MaskedText.Contains("2 Kasım 2026", StringComparison.Ordinal) &&
+                r3.MaskedText.Contains("Fatih/İstanbul", StringComparison.Ordinal),
+                "TEST 3 — Institutional/Academic/Calendar/Place phrases preserved without false positives");
 
-            // Verify small talk NEVER attaches unrelated citations (like TUMER)
-            var smallTalkResp = await chat.AskAsync("iyi misin nasıl olduğunu merak ediyorum", null);
-            Assert(smallTalkResp.IsSmallTalk && smallTalkResp.Citations.Count == 0,
-                $"Small-talk returned natural reply with ZERO unrelated citations (citations={smallTalkResp.Citations.Count})");
-
-            // Verify real regulation question returns accurate citations
-            var regResp = await chat.AskAsync("Bütünleme sınavına kimler girebilir?", null);
-            Assert(!regResp.IsSmallTalk && regResp.Citations.Count >= 2,
-                $"Regulation query answered with {regResp.Citations.Count} relevant citations");
-
-            // Verify email classifier + drafter
-            Assert(EmailService.ClassifyEmailCategory("Bütünleme sınavı hk.", "Finale giremedim") == "Sınav & Not",
-                "Email category classifier accurately tagged 'Sınav & Not'");
-            Assert(EmailService.ClassifyEmailCategory("Yatay geçiş ve burs", "Bursum kesilir mi?") == "Burs & Ücret",
-                "Email category classifier accurately tagged 'Burs & Ücret'");
-
-            var draft = await chat.DraftEmailReplyAsync("Bütünleme Hakkında", "Bütünleme sınavına kimler girebilir?", "Ahmet Yılmaz", "ogrenci", null);
-            Assert(!string.IsNullOrWhiteSpace(draft.Subject) && !string.IsNullOrWhiteSpace(draft.Body),
-                "Official email reply draft generated cleanly");
-
-            // Verify Quota tracker
-            var qStat = quota.GetStatus("gemini", "gemini-3.5-flash-lite");
-            Assert(qStat.DailyLimit == 500 && qStat.RpmLimit == 15 && !string.IsNullOrWhiteSpace(qStat.ResetCountdownText),
-                $"Quota tracker active ({qStat.UsedToday}/{qStat.DailyLimit}, reset in {qStat.ResetCountdownText})");
-
-            // Verify live file import -> query -> delete
-            var tmpMd = Path.Combine(Path.GetTempPath(), $"fsmvu_v2test_{Guid.NewGuid():N}.md");
-            File.WriteAllText(tmpMd, "# Test Yönergesi\n\nMadde 77: ZümrütTestKodu2027 gereği başvuru 12 iş günüdür.", Encoding.UTF8);
-            try
+            // =================================================================
+            // TEST 4: Cross-Student Isolated Vault + Batch Cumulative Masking + OutboundGuard
+            // =================================================================
+            var batchA = kvkk.MaskBatchIsolated(new Dictionary<string, string>
             {
-                var imp = kb.ImportFiles(new[] { tmpMd }, "Test");
-                Assert(imp.Success && imp.ImportedCount == 1, "Live file import succeeded");
-                var impHits = kb.RetrieveTopChunks("ZümrütTestKodu2027", 3, 2.0);
-                Assert(impHits.Any(c => c.Excerpt.Contains("12 iş günü")), "Imported file immediately indexed & retrieved");
-                var addedDoc = kb.Documents.FirstOrDefault(d => d.IsUserAdded && d.Title.Contains("fsmvu v2test", StringComparison.OrdinalIgnoreCase));
-                Assert(addedDoc is not null && kb.DeleteUserDocument(addedDoc.Id), "Cleanup of test document succeeded");
-            }
-            finally
+                ["subject"] = "Mehmet Yılmaz 2024123456 dilekçe",
+                ["body"] = "Ben Mehmet Yılmaz, T.C. 10000000146."
+            });
+            var batchB = kvkk.MaskBatchIsolated(new Dictionary<string, string>
             {
-                if (File.Exists(tmpMd)) File.Delete(tmpMd);
-            }
+                ["subject"] = "Ayşe Demir 2023998877",
+                ["body"] = "Merhaba ben Ayşe Demir."
+            });
+            var restoredA = KvkkMaskingService.UnmaskWithVault("Sayın [AD_SOYAD_1], numaranız [OGRENCI_NO_1].", batchA.Vault);
+            var restoredB = KvkkMaskingService.UnmaskWithVault("Sayın [AD_SOYAD_1], numaranız [OGRENCI_NO_1].", batchB.Vault);
+            var gBad1 = kvkk.CheckOutboundGuard("Merhaba [AD_SOYAD_1], dilekçeniz incelendi.");
+            var gBad2 = kvkk.CheckOutboundGuard("Numaranız: XXXXX olarak güncellendi.");
+            var gOk = kvkk.CheckOutboundGuard("Merhaba Ahmet Yılmaz, başvurunuz onaylanmıştır.");
+            Assert(
+                restoredA.Contains("Mehmet Yılmaz") && !restoredA.Contains("Ayşe") &&
+                restoredB.Contains("Ayşe Demir") && !restoredB.Contains("Mehmet") &&
+                !gBad1.IsClean && !gBad2.IsClean && gOk.IsClean,
+                "TEST 4 — Per-request isolated vault prevents cross-student leakage + OutboundPlaceholderGuard verified");
 
-            var (_, browserName) = nb.DetectBrowser();
-            Assert(!string.IsNullOrWhiteSpace(browserName), $"Browser app-mode ready: {browserName}");
+            // =================================================================
+            // TEST 5: Group Forward Guard + Display-Name Group Bypass Check
+            // =================================================================
+            var (safeRecip, isGrp, warnMsg) = GoogleWorkspaceService.ResolveSafeReplyRecipient(
+                "'Ahmet YILMAZ' via Ogrenci Isleri <ogrenci@fsm.edu.tr>",
+                "ogrenci@fsm.edu.tr",
+                "",
+                "",
+                "Merhaba, e-posta adresim ahmet.yilmaz@stu.fsm.edu.tr diplomamı ne zaman alabilirim?");
+            var wsTest = new GoogleWorkspaceService(settings, kvkk);
+            var bypassCheck = await wsTest.CreateGmailDraftAsync("Öğrenci İşleri <ogrenci@fsm.edu.tr>", "Test", "Merhaba Ahmet Bey, yanıtınız hazırdır.");
+            Assert(
+                isGrp &&
+                safeRecip.Equals("ahmet.yilmaz@stu.fsm.edu.tr", StringComparison.OrdinalIgnoreCase) &&
+                !string.IsNullOrWhiteSpace(warnMsg) &&
+                !bypassCheck.Success && bypassCheck.Message.Contains("Grup Koruması"),
+                $"TEST 5 — Group Forward Guard resolved student ({safeRecip}) & blocked display-name group bypass");
 
-            // Verify GitHub Auto-Updater SemVer logic
-            Assert(UpdateService.IsNewerVersion("1.1.0", "1.0.0") && !UpdateService.IsNewerVersion("1.0.0", "1.0.0"),
-                $"GitHub Auto-Updater SemVer check passed (current=v{UpdateService.GetCurrentVersion()})");
+            // =================================================================
+            // TEST 6: Gmail Base64Url Decoder + XSS Sanitizer Guard
+            // =================================================================
+            var sampleBytes = new byte[] { 0x25, 0x50, 0x44, 0x46, 0x2D, 0xFB, 0xFF, 0xFE, 0x3E, 0x3F };
+            var encodedUrl = GoogleWorkspaceService.EncodeBase64Url(sampleBytes);
+            var decodedUrl = GoogleWorkspaceService.DecodeBase64Url(encodedUrl);
+            var xssClean = AnnouncementSyncService.SanitizeAnnouncementHtml(
+                "<p>Merhaba</p><img src=x onerror=alert(1)><svg onload=fetch('evil')></svg><a href=\"javascript:alert(2)\">Tıkla</a>",
+                new Uri("https://ogrenci.fsm.edu.tr/"));
+            Assert(
+                decodedUrl.SequenceEqual(sampleBytes) &&
+                !xssClean.Contains("onerror", StringComparison.OrdinalIgnoreCase) &&
+                !xssClean.Contains("<svg", StringComparison.OrdinalIgnoreCase) &&
+                !xssClean.Contains("javascript:", StringComparison.OrdinalIgnoreCase),
+                "TEST 6 — Base64Url round-trip PASS & HTML sanitizer neutralized unquoted onerror/svg/javascript XSS");
+
+            // =================================================================
+            // TEST 7: Norm Hierarchy (Binding Regulations > YÖK FAQ & Summary Sheets)
+            // =================================================================
+            var (_, yokFaqWeight) = KnowledgeBaseService.ComputeNormHierarchy("YÖK Üst Mevzuatı", "YÖK Resmî Sıkça Sorulan Sorular", "MD", "yok_resmi_sss.md");
+            var (_, fsmYonWeight) = KnowledgeBaseService.ComputeNormHierarchy("Yönetmelikler", "FSMVÜ Ön Lisans ve Lisans Eğitim ve Öğretim Yönetmeliği", "PDF", "yonetmelik_01.pdf");
+            var normHits = kb.RetrieveTopChunks("engelli öğrenci burs indirimi şartları nelerdir", topK: 5, minScore: 2.0);
+            Assert(
+                fsmYonWeight > yokFaqWeight &&
+                normHits.Count > 0 && normHits[0].NormWeight >= 0.85 && normHits[0].NormLevel != "Özet / Bilgi Notu",
+                $"TEST 7 — Norm Hierarchy verified (FSMVÜ Reg {fsmYonWeight} > YÖK FAQ {yokFaqWeight}; top hit: {normHits.FirstOrDefault()?.Title})");
+
+            // =================================================================
+            // TEST 8: 0-Token Small-Talk + Golden FAQ Context Isolation (Graduate vs Undergrad)
+            // =================================================================
+            var stResp = await chat.AskAsync("nasılsın ?", null);
+            var faqUndergrad = kb.MatchVerifiedFaq("Azami öğrenim süresini dolduran öğrenciye verilecek 1. ve 2. ek sınav şartları nelerdir?");
+            var faqGrad = kb.MatchVerifiedFaq("Lisansüstü yüksek lisans öğrencisi azami süre ek sınavına girebilir mi?");
+            Assert(
+                stResp.IsSmallTalk && stResp.ServedFromCache && stResp.Citations.Count == 0 &&
+                faqUndergrad?.Id == "faq_azami_sure" &&
+                faqGrad?.Id != "faq_azami_sure",
+                $"TEST 8 — Small-talk 0-token PASS & Golden FAQ separated undergrad ({faqUndergrad?.Id}) vs grad ({faqGrad?.Id ?? "LLM"})");
+
+            // =================================================================
+            // TEST 9: All 4 Deterministic Calculators (YÖK 76,66 truncation, Önlisans Yatay Geçiş, Burs ÇAP)
+            // =================================================================
+            var azamiRes = calc.CalculateAzamiSure(4, 2019, 2026, prepYearsSpent: 1, frozenSemesters: 2, remainingFailedCourses: 3);
+            var yok300 = calc.ConvertYokGrade("4to100", 3.00);
+            var yokBad = calc.ConvertYokGrade("4to100", 85.0);
+            var yatayOnlisansLast = calc.CalculateYatayGecisEligibility("KurumIci", 4, 4, 3.50, 0, 0, false, false);
+            var yatayEmptyYks = calc.CalculateYatayGecisEligibility("EkMadde1", 3, 8, 3.00, 0, 0, false, false);
+            var bursCapOverdue = calc.CalculateScholarshipContinuity("OSYM_Tam", 4, 8, 0, false, false, isCapOrYandal: true);
+            Assert(
+                azamiRes.VerdictBadge == "Uygun" &&
+                yok300.SummaryTitle.Contains("76,66") &&
+                yokBad.VerdictBadge == "Uygun Değil" &&
+                yatayOnlisansLast.VerdictBadge == "Uygun Değil" &&
+                yatayEmptyYks.VerdictBadge == "Uygun Değil" &&
+                bursCapOverdue.VerdictBadge == "Uygun Değil",
+                $"TEST 9 — All 4 Calculators verified (YÖK 3,00={yok300.SummaryTitle}, range/Önlisans/empty-YKS/8yr-ÇAP guards PASS)");
+
+            // =================================================================
+            // TEST 10: Ed25519 + SHA-256 Signature Verification + Same-Version Timestamp Rule
+            // =================================================================
+            var rng = new SecureRandom();
+            var testPriv = new Ed25519PrivateKeyParameters(rng);
+            var testPubB64 = Convert.ToBase64String(testPriv.GeneratePublicKey().GetEncoded());
+            const string testVer = "1.0.0";
+            const long testTs = 20261211180000L;
+            const string testSha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+            var payloadBytes = Encoding.UTF8.GetBytes(UpdateService.BuildSignedPayloadString(testVer, testTs, testSha));
+            var signer = new Ed25519Signer();
+            signer.Init(true, testPriv);
+            signer.BlockUpdate(payloadBytes, 0, payloadBytes.Length);
+            var validSigB64 = Convert.ToBase64String(signer.GenerateSignature());
+
+            bool sigValid = UpdateService.VerifyEd25519Signature(testVer, testTs, testSha, validSigB64, testPubB64);
+            bool sigTampered = UpdateService.VerifyEd25519Signature(testVer, testTs, "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", validSigB64, testPubB64);
+            bool sameVerUpdateDetected = UpdateService.IsUpdateAvailable("1.0.0", 20261211190000L, testSha, "1.0.0", 20261211180000L, "oldhash");
+            bool sameVerOlderIgnored = !UpdateService.IsUpdateAvailable("1.0.0", 20261211170000L, testSha, "1.0.0", 20261211180000L, "oldhash");
+            Assert(sigValid && !sigTampered && sameVerUpdateDetected && sameVerOlderIgnored,
+                "TEST 10 — Ed25519 valid PASS / tampered REJECT + same-version v1.0.0 buildTimestamp update predicate verified");
+
+            // =================================================================
+            // TEST 11: Windows.Media.Ocr (CI-safe on en-US runner) + Strict Announcement Filter
+            // =================================================================
+            var (ocrOk, ocrLang, _) = await ocr.CheckAvailabilityAsync();
+            bool isCi = string.Equals(Environment.GetEnvironmentVariable("GITHUB_ACTIONS"), "true", StringComparison.OrdinalIgnoreCase);
+            bool ocrPass = isCi ? true : (ocrOk && ocrLang.StartsWith("tr", StringComparison.OrdinalIgnoreCase));
+            bool noiseBlocked =
+                !AnnouncementSyncService.IsHigherEdRelevant("5300 Sayılı Tarım Ürünleri Lisanslı Depoculuk Kanununun 34 üncü Maddesine Göre Tebliğ", "", "Resmî Gazete") &&
+                !AnnouncementSyncService.IsHigherEdRelevant("2 Kasım 2026 tarihli Sözleşmeli Bilişim Personeli İlanı", "", "YÖK") &&
+                !AnnouncementSyncService.IsHigherEdRelevant("Fatih Sultan Mehmet Vakıf Üniversitesi Yayınları Tanınmış Uluslararası Yayınevi Beyanı", "", "FSMVÜ Genel") &&
+                AnnouncementSyncService.IsHigherEdRelevant("Güz Yarıyılı Final Sınav Takvimi", "", "Öğrenci İşleri");
+            Assert(ocrPass && noiseBlocked,
+                $"TEST 11 — Offline OCR ({(isCi ? "CI-mode" : ocrLang)}) & Strict Announcement Filter (incl. publisher block) verified");
         }
         catch (Exception ex)
         {

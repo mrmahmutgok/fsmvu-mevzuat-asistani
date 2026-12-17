@@ -14,10 +14,10 @@
     <AssemblyVersion>1.0.0.0</AssemblyVersion>
     <FileVersion>1.0.0.0</FileVersion>
     <Product>FSMVÜ Öğrenci İşleri Mevzuat ve Prosedür Asistanı</Product>
-    <Authors>Mahmut GÖK — FSMVÜ Öğrenci İşleri Direktörlüğü (Büro Görevlisi)</Authors>
+    <Authors>Mahmut GÖK — Öğrenci İşleri Büro Görevlisi (Dijitalleştirme ve Teknoloji Süreçleri)</Authors>
     <Company>Fatih Sultan Mehmet Vakıf Üniversitesi - Öğrenci İşleri Direktörlüğü</Company>
-    <Description>0 TL ek masraflı, çevrimdışı ve bulut destekli FSMVÜ &amp; YÖK resmî mevzuat, canlı duyuru, kurumsal e-posta ve 2026-2027 akademik takvim masaüstü yapay zekâ asistanı. Dijitalleştirme &amp; Geliştirme: Mahmut GÖK.</Description>
-    <Copyright>FSMVÜ Öğrenci İşleri Direktörlüğü · Dijitalleştirme: Mahmut GÖK</Copyright>
+    <Description>0 TL ek masraflı, KVKK korumalı, @fsm.edu.tr Ortak Drive ve Gmail Taslak entegrasyonlu FSMVÜ &amp; YÖK resmî mevzuat, canlı duyuru ve 2026-2027 akademik takvim masaüstü asistanı. Mahmut GÖK — Öğrenci İşleri Büro Görevlisi (Dijitalleştirme ve Teknoloji Süreçleri).</Description>
+    <Copyright>FSMVÜ Öğrenci İşleri Direktörlüğü · Mahmut GÖK — Öğrenci İşleri Büro Görevlisi (Dijitalleştirme ve Teknoloji Süreçleri)</Copyright>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
     <PublishSingleFile>false</PublishSingleFile>
@@ -27,10 +27,20 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="MailKit" Version="5.1.0" />
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.6.2" />
+    <PackageReference Include="MimeKit" Version="4.15.1" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3240.44" />
     <PackageReference Include="PdfPig" Version="0.1.10" />
   </ItemGroup>
+
+  <!-- WinForms-only app: exclude WebView2.Wpf to eliminate MSB3277 WindowsBase version conflict warning -->
+  <Target Name="ExcludeWebView2Wpf" AfterTargets="ResolvePackageAssets">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+      <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+      <RuntimeCopyLocalItems Remove="@(RuntimeCopyLocalItems)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+    </ItemGroup>
+  </Target>
 
   <ItemGroup>
     <Content Include="Assets\fsmvu.ico">

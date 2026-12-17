@@ -2,6 +2,8 @@
 desktop_app/bin/
 desktop_app/obj/
 desktop_app/installer/prereqs/
+desktop_app/Generated/
+BuildSecrets.g.cs
 Kurulum_Paketi/
 *.exe
 *.dll
@@ -22,11 +24,20 @@ desktop.ini
 *.log
 *.tmp
 
-# Local user secrets (always stored in %LOCALAPPDATA%, never committed)
+# Local user secrets & OAuth credentials (NEVER committed to public repo!)
 settings.json
 usage_quota.json
 user_corpus.json
 announcements_cache.json
+.secrets/
 .env
+.env.*
+!.env.example
+token*.json
+*client_secret*.json
+team-config.json
+BİLGİLER.txt
+BILGILER.txt
+*.pem
 *.key
 *.pfx

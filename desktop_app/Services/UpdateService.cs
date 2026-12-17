@@ -1,29 +1,34 @@
 using System.Diagnostics;
-using System.Reflection;
+using System.Globalization;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using FsmvuMevzuatAsistani.Models;
+using Org.BouncyCastle.Crypto.Parameters;
+using Org.BouncyCastle.Crypto.Signers;
 
 namespace FsmvuMevzuatAsistani.Services;
 
 /// <summary>
-/// Zero-cost, rate-limit-free GitHub Releases auto-updater.
-/// Primary check uses GitHub CDN (releases/latest/download/update.json — no 60 req/hr campus NAT IP limit),
-/// falls back to GitHub REST API, verifies SHA-256 integrity before execution, and performs a seamless
-/// Inno Setup silent in-place upgrade with automatic relaunch.
+/// Locked, cryptographically signed (SHA-256 + Ed25519 via BouncyCastle.Cryptography) GitHub Releases auto-updater.
+/// Repository is compile-time locked to mrmahmutgok/fsmvu-mevzuat-asistani.
+/// Supports same-version (v1.0.0) updates via UTC buildTimestamp + SHA-256 comparison.
 /// </summary>
 public sealed class UpdateService
 {
-    public const string DefaultRepo = "mrmahmutgok/fsmvu-mevzuat-asistani";
+    public const string DefaultRepo = BuildConfig.LockedGithubRepo;
 
-    private static readonly HttpClient Http = new(new HttpClientHandler { AllowAutoRedirect = true })
+    private static readonly HttpClient Http = new(new HttpClientHandler { AllowAutoRedirect = false })
     {
         Timeout = TimeSpan.FromMinutes(10)
     };
 
+    private UpdateCheckResultDto? _lastVerifiedUpdate;
+    private readonly object _checkLock = new();
+
     static UpdateService()
     {
-        Http.DefaultRequestHeaders.UserAgent.ParseAdd("FSMVU-Mevzuat-Asistani-Updater/2.1");
+        Http.DefaultRequestHeaders.UserAgent.ParseAdd("FSMVU-Mevzuat-Asistani-Updater/1.0");
     }
 
     private readonly SettingsService _settings;
@@ -33,21 +38,69 @@ public sealed class UpdateService
         _settings = settings;
     }
 
-    public static string GetCurrentVersion()
-    {
-        var v = Assembly.GetExecutingAssembly().GetName().Version;
-        return v is null ? "1.0.0" : $"{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}";
-    }
+    public static string GetCurrentVersion() => BuildConfig.VisibleVersion;
+    public static long GetCurrentBuildTimestamp() => BuildConfig.BuildTimestampUtc;
 
-    public static bool IsNewerVersion(string remoteVer, string currentVer)
+    /// <summary>
+    /// Rule 1: Exact same-version build-timestamp update predicate:
+    /// (remoteVer > localVer) || (remoteVer == localVer && remote.BuildTimestamp > local.BuildTimestamp && remote.Sha256 != local.Sha256)
+    /// </summary>
+    public static bool IsUpdateAvailable(
+        string remoteVer,
+        long remoteBuildTimestamp,
+        string remoteSha256,
+        string localVer,
+        long localBuildTimestamp,
+        string localSha256 = "")
     {
         var r = CleanVersion(remoteVer);
-        var c = CleanVersion(currentVer);
-        if (Version.TryParse(r, out var rv) && Version.TryParse(c, out var cv))
+        var l = CleanVersion(localVer);
+
+        if (Version.TryParse(r, out var rv) && Version.TryParse(l, out var lv))
         {
-            return rv > cv;
+            if (rv > lv) return true;
+            if (rv < lv) return false;
+            return remoteBuildTimestamp > localBuildTimestamp &&
+                   !string.IsNullOrWhiteSpace(remoteSha256) &&
+                   !string.Equals(remoteSha256.Trim(), (localSha256 ?? "").Trim(), StringComparison.OrdinalIgnoreCase);
         }
-        return !string.Equals(r, c, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(r);
+
+        return remoteBuildTimestamp > localBuildTimestamp;
+    }
+
+    public static string BuildSignedPayloadString(string version, long buildTimestamp, string sha256Hex) =>
+        $"{CleanVersion(version)}|{buildTimestamp.ToString(CultureInfo.InvariantCulture)}|{(sha256Hex ?? "").Trim().ToLowerInvariant()}";
+
+    /// <summary>
+    /// Verifies Ed25519 signature over "{version}|{buildTimestamp}|{sha256}" using BouncyCastle Ed25519Signer.
+    /// </summary>
+    public static bool VerifyEd25519Signature(
+        string version,
+        long buildTimestamp,
+        string sha256Hex,
+        string signatureBase64,
+        string? publicKeyBase64 = null)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(signatureBase64) || string.IsNullOrWhiteSpace(sha256Hex))
+                return false;
+
+            var pubB64 = string.IsNullOrWhiteSpace(publicKeyBase64) ? BuildConfig.ReleasePublicKeyBase64 : publicKeyBase64.Trim();
+            var pubBytes = Convert.FromBase64String(pubB64);
+            var sigBytes = Convert.FromBase64String(signatureBase64.Trim());
+            var payloadBytes = Encoding.UTF8.GetBytes(BuildSignedPayloadString(version, buildTimestamp, sha256Hex));
+
+            var pubParam = new Ed25519PublicKeyParameters(pubBytes, 0);
+            var verifier = new Ed25519Signer();
+            verifier.Init(false, pubParam);
+            verifier.BlockUpdate(payloadBytes, 0, payloadBytes.Length);
+            return verifier.VerifySignature(sigBytes);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static string CleanVersion(string v)
@@ -61,99 +114,98 @@ public sealed class UpdateService
     public async Task<UpdateCheckResultDto> CheckForUpdateAsync(CancellationToken ct = default)
     {
         var currentVer = GetCurrentVersion();
-        var repo = string.IsNullOrWhiteSpace(_settings.Current.GithubRepo)
-            ? DefaultRepo
-            : _settings.Current.GithubRepo.Trim().Trim('/');
+        var currentTs = GetCurrentBuildTimestamp();
+        const string repo = BuildConfig.LockedGithubRepo;
 
         var result = new UpdateCheckResultDto
         {
             CurrentVersion = currentVer,
+            CurrentBuildTimestamp = currentTs,
             LatestVersion = currentVer,
+            LatestBuildTimestamp = currentTs,
             Repo = repo,
             ReleasePageUrl = $"https://github.com/{repo}/releases/latest"
         };
 
         try
         {
-            // 1. Primary: Rate-limit-free GitHub Releases CDN manifest
-            var manifestUrl = $"https://github.com/{repo}/releases/latest/download/update.json?t={DateTimeOffset.UtcNow.ToUnixTimeSeconds()}";
-            using var resp = await Http.GetAsync(manifestUrl, ct);
-            if (resp.IsSuccessStatusCode)
+            UpdateManifestDto? manifest = null;
+            var cacheBust = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var manifestUrls = new[]
             {
-                var json = await resp.Content.ReadAsStringAsync(ct);
-                var manifest = JsonSerializer.Deserialize<UpdateManifestDto>(json, new JsonSerializerOptions
-                {
-                    PropertyNameCaseInsensitive = true
-                });
+                $"https://github.com/{repo}/releases/latest/download/latest.json?t={cacheBust}",
+                $"https://github.com/{repo}/releases/download/v{currentVer}/latest.json?t={cacheBust}",
+                $"https://github.com/{repo}/releases/latest/download/update.json?t={cacheBust}"
+            };
 
-                if (manifest is not null && !string.IsNullOrWhiteSpace(manifest.Version))
-                {
-                    result.CheckedOk = true;
-                    result.LatestVersion = CleanVersion(manifest.Version);
-                    result.HasUpdate = IsNewerVersion(result.LatestVersion, currentVer);
-                    result.DownloadUrl = manifest.DownloadUrl ?? "";
-                    result.Sha256 = manifest.Sha256 ?? "";
-                    result.SizeBytes = manifest.SizeBytes;
-                    result.ReleaseDate = manifest.ReleaseDate ?? "";
-                    result.ReleaseNotes = manifest.ReleaseNotes ?? "";
-                    if (!string.IsNullOrWhiteSpace(manifest.ReleasePageUrl))
-                        result.ReleasePageUrl = manifest.ReleasePageUrl;
-
-                    result.Message = result.HasUpdate
-                        ? $"Yeni sürüm hazır: v{result.LatestVersion} (Mevcut: v{currentVer})"
-                        : $"Uygulamanız güncel (v{currentVer}).";
-                    return result;
-                }
-            }
-
-            // 2. Fallback: GitHub REST API latest release
-            using var apiReq = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{repo}/releases/latest");
-            apiReq.Headers.Add("Accept", "application/vnd.github+json");
-            using var apiResp = await Http.SendAsync(apiReq, ct);
-            if (!apiResp.IsSuccessStatusCode)
+            foreach (var url in manifestUrls)
             {
-                result.CheckedOk = false;
-                result.Message = apiResp.StatusCode == System.Net.HttpStatusCode.NotFound
-                    ? "GitHub deposunda henüz yayınlanmış bir sürüm bulunamadı."
-                    : $"Güncelleme sunucusuna ulaşılamadı (HTTP {(int)apiResp.StatusCode}).";
-                return result;
-            }
-
-            var apiJson = await apiResp.Content.ReadAsStringAsync(ct);
-            using var doc = JsonDocument.Parse(apiJson);
-            var root = doc.RootElement;
-            var tag = root.TryGetProperty("tag_name", out var t) ? t.GetString() ?? "" : "";
-            var body = root.TryGetProperty("body", out var b) ? b.GetString() ?? "" : "";
-            var htmlUrl = root.TryGetProperty("html_url", out var u) ? u.GetString() ?? "" : "";
-            var pub = root.TryGetProperty("published_at", out var p) ? p.GetString() ?? "" : "";
-
-            string exeUrl = "";
-            long exeSize = 0;
-            if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var a in assets.EnumerateArray())
+                try
                 {
-                    var name = a.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
-                    if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                    using var resp = await GetWithSafeGithubRedirectsAsync(url, HttpCompletionOption.ResponseContentRead, ct);
+                    if (resp == null || !resp.IsSuccessStatusCode) continue;
+                    var json = await resp.Content.ReadAsStringAsync(ct);
+                    var parsed = JsonSerializer.Deserialize<UpdateManifestDto>(json, new JsonSerializerOptions
                     {
-                        exeUrl = a.TryGetProperty("browser_download_url", out var d) ? d.GetString() ?? "" : "";
-                        exeSize = a.TryGetProperty("size", out var s) ? s.GetInt64() : 0;
+                        PropertyNameCaseInsensitive = true
+                    });
+                    if (parsed != null && !string.IsNullOrWhiteSpace(parsed.Version))
+                    {
+                        manifest = parsed;
                         break;
                     }
                 }
+                catch { }
             }
 
+            if (manifest is null)
+            {
+                result.CheckedOk = false;
+                result.Message = "Güncelleme sunucusuna şu an ulaşılamıyor veya henüz yeni sürüm yayınlanmadı.";
+                return result;
+            }
+
+            bool sigValid = VerifyEd25519Signature(
+                manifest.Version,
+                manifest.BuildTimestamp,
+                manifest.Sha256,
+                manifest.SignatureEd25519);
+
             result.CheckedOk = true;
-            result.LatestVersion = CleanVersion(tag);
-            result.HasUpdate = IsNewerVersion(result.LatestVersion, currentVer) && !string.IsNullOrWhiteSpace(exeUrl);
-            result.DownloadUrl = exeUrl;
-            result.SizeBytes = exeSize;
-            result.ReleaseNotes = body;
-            result.ReleaseDate = pub.Length >= 10 ? pub[..10] : pub;
-            if (!string.IsNullOrWhiteSpace(htmlUrl)) result.ReleasePageUrl = htmlUrl;
+            result.LatestVersion = CleanVersion(manifest.Version);
+            result.LatestBuildTimestamp = manifest.BuildTimestamp;
+            result.DownloadUrl = manifest.DownloadUrl ?? "";
+            result.Sha256 = manifest.Sha256 ?? "";
+            result.SignatureEd25519 = manifest.SignatureEd25519 ?? "";
+            result.SignatureVerified = sigValid;
+            result.SizeBytes = manifest.SizeBytes;
+            result.ReleaseDate = manifest.ReleaseDate ?? "";
+            result.ReleaseNotes = manifest.ReleaseNotes ?? "";
+            if (!string.IsNullOrWhiteSpace(manifest.ReleasePageUrl))
+                result.ReleasePageUrl = manifest.ReleasePageUrl;
+
+            bool newer = IsUpdateAvailable(
+                result.LatestVersion,
+                result.LatestBuildTimestamp,
+                result.Sha256,
+                currentVer,
+                currentTs);
+
+            if (newer && !sigValid)
+            {
+                result.HasUpdate = false;
+                result.Message = "⛔ Güvenlik Uyarısı: Güncelleme paketinin dijital imzası doğrulanamadı. İşlem engellendi.";
+                return result;
+            }
+
+            result.HasUpdate = newer && sigValid && !string.IsNullOrWhiteSpace(result.DownloadUrl) && IsAllowedGithubUrl(result.DownloadUrl, requireRepoPath: true);
+            if (result.HasUpdate)
+            {
+                lock (_checkLock) { _lastVerifiedUpdate = result; }
+            }
             result.Message = result.HasUpdate
-                ? $"Yeni sürüm hazır: v{result.LatestVersion} (Mevcut: v{currentVer})"
-                : $"Uygulamanız güncel (v{currentVer}).";
+                ? $"Doğrulanmış yeni sürüm hazır: v{result.LatestVersion} ({result.ReleaseDate})"
+                : $"Uygulamanız güncel (Sürüm {currentVer} · {BuildConfig.BuildTimestampFormatted}).";
             return result;
         }
         catch (Exception ex)
@@ -164,34 +216,95 @@ public sealed class UpdateService
         }
     }
 
+    private static bool IsAllowedGithubHost(string host)
+    {
+        var h = (host ?? "").ToLowerInvariant();
+        return h == "github.com" ||
+               h == "objects.githubusercontent.com" ||
+               h == "release-assets.githubusercontent.com" ||
+               h.EndsWith(".githubusercontent.com", StringComparison.Ordinal);
+    }
+
+    private static bool IsAllowedGithubUrl(string url, bool requireRepoPath)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
+        if (uri.Scheme != Uri.UriSchemeHttps) return false;
+        if (!IsAllowedGithubHost(uri.Host)) return false;
+        if (requireRepoPath && uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase))
+        {
+            return uri.AbsolutePath.StartsWith($"/{BuildConfig.LockedGithubRepo}/", StringComparison.OrdinalIgnoreCase);
+        }
+        return true;
+    }
+
+    private static async Task<HttpResponseMessage?> GetWithSafeGithubRedirectsAsync(string url, HttpCompletionOption completion, CancellationToken ct)
+    {
+        var current = url;
+        for (int hops = 0; hops < 5; hops++)
+        {
+            if (!IsAllowedGithubUrl(current, requireRepoPath: hops == 0))
+                throw new InvalidOperationException($"Güvenlik reddi: İzin verilmeyen yönlendirme adresi ({current}).");
+
+            var resp = await Http.GetAsync(current, completion, ct);
+            int status = (int)resp.StatusCode;
+            if (status is 301 or 302 or 303 or 307 or 308 && resp.Headers.Location != null)
+            {
+                var nextUri = resp.Headers.Location.IsAbsoluteUri
+                    ? resp.Headers.Location
+                    : new Uri(new Uri(current), resp.Headers.Location);
+                resp.Dispose();
+                current = nextUri.ToString();
+                continue;
+            }
+            return resp;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Installs strictly the last C#-verified update (never trusts JS-supplied URL/hash/signature, prevents signed downgrade).
+    /// </summary>
     public async Task<(bool Ok, string Message)> DownloadAndInstallUpdateAsync(
-        string downloadUrl,
-        string? expectedSha256,
         Action<int, double, double, string> onProgress,
         CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(downloadUrl) || !downloadUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        UpdateCheckResultDto? verified;
+        lock (_checkLock) { verified = _lastVerifiedUpdate; }
+        if (verified == null || !verified.HasUpdate)
         {
-            return (false, "Geçerli bir HTTPS güncelleme bağlantısı bulunamadı.");
+            verified = await CheckForUpdateAsync(ct);
+            if (!verified.HasUpdate)
+                return (false, verified.Message);
         }
 
-        // Security check: only allow official GitHub release download hosts
-        var uri = new Uri(downloadUrl);
-        var host = uri.Host.ToLowerInvariant();
-        if (!host.EndsWith("github.com") && !host.EndsWith("githubusercontent.com"))
-        {
-            return (false, $"Güvenlik reddi: Güncelleme dosyası yalnızca GitHub sunucularından indirilebilir ({host}).");
-        }
+        var downloadUrl = verified.DownloadUrl;
+        var version = verified.LatestVersion;
+        var buildTimestamp = verified.LatestBuildTimestamp;
+        var expectedSha256 = verified.Sha256;
+        var signatureEd25519 = verified.SignatureEd25519;
 
-        var tempDir = Path.Combine(Path.GetTempPath(), "FSMVU_Mevzuat_Update");
-        Directory.CreateDirectory(tempDir);
-        var setupPath = Path.Combine(tempDir, $"FSMVU_Update_{DateTime.Now:yyyyMMdd_HHmmss}.exe");
+        // 0. Re-enforce monotonic version/buildTimestamp check (prevents downgrade attacks!)
+        if (!IsUpdateAvailable(version, buildTimestamp, expectedSha256, GetCurrentVersion(), GetCurrentBuildTimestamp()))
+            return (false, "Uygulamanız zaten güncel veya daha yeni bir sürümde.");
+
+        // 1. Mandatory pre-download Ed25519 signature check!
+        if (!VerifyEd25519Signature(version, buildTimestamp, expectedSha256, signatureEd25519))
+            return (false, "⛔ Güvenlik Reddi: Dijital imzası doğrulanamayan güncelleme indirilemez.");
+
+        // 2. Strict GitHub host + locked repo path enforcement
+        if (!IsAllowedGithubUrl(downloadUrl, requireRepoPath: true))
+            return (false, "⛔ Güvenlik Reddi: Güncelleme adresi kurumsal kilitli depoya ait değil.");
+
+        var stageDir = Path.Combine(_settings.AppDataDir, "UpdateStaging");
+        Directory.CreateDirectory(stageDir);
+        var setupPath = Path.Combine(stageDir, $"FSMVU_Update_{Guid.NewGuid():N}.exe");
 
         try
         {
-            onProgress(0, 0, 0, "Güncelleme paketi indiriliyor...");
+            onProgress(0, 0, 0, "Doğrulanmış güncelleme paketi indiriliyor...");
 
-            using var resp = await Http.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, ct);
+            using var resp = await GetWithSafeGithubRedirectsAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (resp == null) return (false, "Güncelleme yönlendirmesi başarısız oldu.");
             resp.EnsureSuccessStatusCode();
 
             long totalBytes = resp.Content.Headers.ContentLength ?? 0;
@@ -209,7 +322,7 @@ public sealed class UpdateService
                     await fs.WriteAsync(buffer.AsMemory(0, read), ct);
                     readTotal += read;
 
-                    int pct = totalBytes > 0 ? (int)Math.Min(99, (readTotal * 100L) / totalBytes) : 50;
+                    int pct = totalBytes > 0 ? (int)Math.Min(98, (readTotal * 100L) / totalBytes) : 50;
                     if (pct != lastReportedPct)
                     {
                         lastReportedPct = pct;
@@ -218,23 +331,26 @@ public sealed class UpdateService
                 }
             }
 
-            // Verify cryptographic SHA-256 integrity if provided in update.json
-            if (!string.IsNullOrWhiteSpace(expectedSha256))
+            // 3. Mandatory SHA-256 + Ed25519 verification on downloaded binary!
+            var fileMb = Math.Round(new FileInfo(setupPath).Length / 1048576.0, 1);
+            onProgress(99, fileMb, fileMb, "Güvenlik ve bütünlük doğrulanıyor...");
+            await using var verifyStream = File.OpenRead(setupPath);
+            var hashBytes = await SHA256.HashDataAsync(verifyStream, ct);
+            var actualHash = Convert.ToHexString(hashBytes).ToLowerInvariant();
+            if (!actualHash.Equals(expectedSha256.Trim(), StringComparison.OrdinalIgnoreCase))
             {
-                onProgress(99, Math.Round(new FileInfo(setupPath).Length / 1048576.0, 1), Math.Round(new FileInfo(setupPath).Length / 1048576.0, 1), "SHA-256 güvenlik bütünlüğü doğrulanıyor...");
-                await using var verifyStream = File.OpenRead(setupPath);
-                var hashBytes = await SHA256.HashDataAsync(verifyStream, ct);
-                var actualHash = Convert.ToHexString(hashBytes);
-                if (!actualHash.Equals(expectedSha256.Trim(), StringComparison.OrdinalIgnoreCase))
-                {
-                    try { File.Delete(setupPath); } catch { }
-                    return (false, "Güvenlik doğrulaması (SHA-256) başarısız oldu! İndirilen dosya bozuk olabilir, kurulum iptal edildi.");
-                }
+                try { File.Delete(setupPath); } catch { }
+                return (false, "⛔ Güvenlik doğrulaması başarısız! İndirilen dosya bozuk olabilir, kurulum iptal edildi.");
             }
 
-            onProgress(100, 0, 0, "Kurulum başlatılıyor, uygulama güncellenip yeniden açılacak...");
+            if (!VerifyEd25519Signature(version, buildTimestamp, actualHash, signatureEd25519))
+            {
+                try { File.Delete(setupPath); } catch { }
+                return (false, "⛔ Dijital imza doğrulanamadı! Kurulum güvenlik gerekçesiyle durduruldu.");
+            }
 
-            // Launch Inno Setup silently with automatic relaunch after upgrade
+            onProgress(100, fileMb, fileMb, "Doğrulandı ✓ Kurulum başlatılıyor...");
+
             Process.Start(new ProcessStartInfo
             {
                 FileName = setupPath,

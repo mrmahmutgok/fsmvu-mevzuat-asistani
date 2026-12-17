@@ -54,21 +54,15 @@ public sealed class SettingsService
                 if (loaded is not null)
                 {
                     bool mutated = false;
-                    if (string.IsNullOrWhiteSpace(loaded.NotebookUrl))
-                    {
-                        loaded.NotebookUrl = "https://notebook.google.com/notebook/8ee91d5a-9c08-4081-af1f-65521589e8e1";
-                        mutated = true;
-                    }
-                    if (string.IsNullOrWhiteSpace(loaded.CorporateAccountHint))
-                    {
-                        loaded.CorporateAccountHint = "fsmvuoid@gmail.com";
-                        mutated = true;
-                    }
-                    // Auto-migrate retired v1.0 models cleanly
                     if (string.IsNullOrWhiteSpace(loaded.GeminiModel) ||
                         loaded.GeminiModel.Equals("gemini-2.5-flash", StringComparison.OrdinalIgnoreCase))
                     {
                         loaded.GeminiModel = "gemini-3.5-flash-lite";
+                        mutated = true;
+                    }
+                    if (string.IsNullOrWhiteSpace(loaded.FallbackGeminiModel))
+                    {
+                        loaded.FallbackGeminiModel = "gemini-4-hydrogen";
                         mutated = true;
                     }
                     if (string.IsNullOrWhiteSpace(loaded.GroqModel) ||
@@ -77,16 +71,15 @@ public sealed class SettingsService
                         loaded.GroqModel = "openai/gpt-oss-120b";
                         mutated = true;
                     }
-                    if (string.IsNullOrWhiteSpace(loaded.ImapHost)) loaded.ImapHost = "imap.gmail.com";
-                    if (loaded.ImapPort <= 0) loaded.ImapPort = 993;
-                    if (string.IsNullOrWhiteSpace(loaded.SmtpHost)) loaded.SmtpHost = "smtp.gmail.com";
-                    if (loaded.SmtpPort <= 0) loaded.SmtpPort = 587;
-                    loaded.Signatures ??= new List<EmailSignatureItem>();
-                    if (string.IsNullOrWhiteSpace(loaded.GithubRepo))
+                    // Hard-lock GitHub repository to prevent supply-chain tampering via settings.json
+                    if (!string.Equals(loaded.GithubRepo, BuildConfig.LockedGithubRepo, StringComparison.OrdinalIgnoreCase))
                     {
-                        loaded.GithubRepo = UpdateService.DefaultRepo;
+                        loaded.GithubRepo = BuildConfig.LockedGithubRepo;
                         mutated = true;
                     }
+                    loaded.Signatures ??= new List<EmailSignatureItem>();
+                    loaded.StaffSignature ??= new StaffSignatureProfile();
+                    loaded.SharedEncryptedApiKeyPool ??= new List<string>();
 
                     if (mutated) Save(loaded);
                     return loaded;
@@ -95,43 +88,130 @@ public sealed class SettingsService
         }
         catch { }
 
-        var defaults = new AppSettings();
+        var defaults = new AppSettings
+        {
+            GithubRepo = BuildConfig.LockedGithubRepo
+        };
         Save(defaults);
         return defaults;
     }
 
     public void Save(AppSettings settings)
     {
+        // Always enforce locked GitHub repo
+        settings.GithubRepo = BuildConfig.LockedGithubRepo;
         Current = settings;
         var json = JsonSerializer.Serialize(settings, JsonOpts);
         File.WriteAllText(_settingsPath, json, new UTF8Encoding(false));
     }
 
+    // Personal API key (user-entered override, DPAPI encrypted)
     public void SetApiKey(string? rawApiKey)
     {
         Current.EncryptedApiKey = ProtectString(rawApiKey);
         Save(Current);
     }
 
-    public string GetDecryptedApiKey() => UnprotectString(Current.EncryptedApiKey);
-
-    public string GetMaskedApiKey()
+    // Shared corporate API key + optional multi-key pool (loaded from Shared Drive team-config.json)
+    public void SetSharedApiKey(string? rawApiKey, IEnumerable<string>? additionalKeys = null)
     {
-        var key = GetDecryptedApiKey();
-        if (string.IsNullOrWhiteSpace(key)) return "";
-        if (key.Length <= 8) return new string('*', key.Length);
-        return $"{key[..4]}••••••••{key[^4..]}";
-    }
-
-    public void SetMailPassword(string? rawPassword)
-    {
-        Current.EncryptedMailPassword = ProtectString(rawPassword);
+        Current.SharedEncryptedApiKey = ProtectString(rawApiKey);
+        if (additionalKeys != null)
+        {
+            Current.SharedEncryptedApiKeyPool = additionalKeys
+                .Where(k => !string.IsNullOrWhiteSpace(k) && !k.Contains("BURAYA_", StringComparison.OrdinalIgnoreCase))
+                .Select(ProtectString)
+                .Where(e => !string.IsNullOrWhiteSpace(e))
+                .ToList();
+        }
         Save(Current);
     }
 
-    public string GetDecryptedMailPassword() => UnprotectString(Current.EncryptedMailPassword);
+    public bool HasPersonalApiKey() => !string.IsNullOrWhiteSpace(UnprotectString(Current.EncryptedApiKey));
+    public bool HasSharedApiKey() =>
+        !string.IsNullOrWhiteSpace(UnprotectString(Current.SharedEncryptedApiKey)) ||
+        (Current.SharedEncryptedApiKeyPool?.Any(e => !string.IsNullOrWhiteSpace(UnprotectString(e))) ?? false);
 
-    private static string ProtectString(string? plain)
+    /// <summary>
+    /// Returns all available decrypted API keys in priority order: personal override first, then shared key(s).
+    /// </summary>
+    public List<string> GetDecryptedApiKeys()
+    {
+        var keys = new List<string>();
+        var personal = UnprotectString(Current.EncryptedApiKey);
+        if (!string.IsNullOrWhiteSpace(personal)) keys.Add(personal);
+
+        var shared = UnprotectString(Current.SharedEncryptedApiKey);
+        if (!string.IsNullOrWhiteSpace(shared) && !keys.Contains(shared)) keys.Add(shared);
+
+        if (Current.SharedEncryptedApiKeyPool != null)
+        {
+            foreach (var enc in Current.SharedEncryptedApiKeyPool)
+            {
+                var dec = UnprotectString(enc);
+                if (!string.IsNullOrWhiteSpace(dec) && !keys.Contains(dec))
+                    keys.Add(dec);
+            }
+        }
+        return keys;
+    }
+
+    /// <summary>
+    /// Returns the effective decrypted API key: personal override first, then Shared Drive corporate key.
+    /// </summary>
+    public string GetDecryptedApiKey() => GetDecryptedApiKeys().FirstOrDefault() ?? "";
+
+    /// <summary>
+    /// Returns a clean plain-Turkish status label without exposing raw key characters or DPAPI ciphertext prefixes.
+    /// </summary>
+    public string GetApiKeyStatusLabel()
+    {
+        if (HasPersonalApiKey()) return "🔒 Şifreli ve Güvende · Kişisel Anahtar Aktif";
+        if (HasSharedApiKey()) return "🔒 Şifreli ve Güvende · Kurumsal Ortak Anahtar Aktif";
+        return "Anahtar tanımlı değil (Çevrimdışı & Hazır Cevap Modu)";
+    }
+
+    // Google OAuth 2.0 Tokens (DPAPI encrypted, never plaintext on disk)
+    public void SetOAuthTokens(string? accessToken, string? refreshToken, DateTime? expiresUtc, string? email, string? displayName)
+    {
+        if (!string.IsNullOrWhiteSpace(accessToken))
+            Current.EncryptedOAuthAccessToken = ProtectString(accessToken);
+        if (!string.IsNullOrWhiteSpace(refreshToken))
+            Current.EncryptedOAuthRefreshToken = ProtectString(refreshToken);
+        if (expiresUtc.HasValue)
+            Current.OAuthAccessTokenExpiresUtc = expiresUtc.Value.ToString("O");
+        if (!string.IsNullOrWhiteSpace(email))
+        {
+            Current.OAuthUserEmail = email.Trim().ToLowerInvariant();
+            if (string.IsNullOrWhiteSpace(Current.StaffSignature.Email))
+                Current.StaffSignature.Email = Current.OAuthUserEmail;
+        }
+        if (!string.IsNullOrWhiteSpace(displayName))
+        {
+            Current.OAuthUserName = displayName.Trim();
+            if (string.IsNullOrWhiteSpace(Current.StaffSignature.FullName))
+                Current.StaffSignature.FullName = Current.OAuthUserName;
+        }
+        Save(Current);
+    }
+
+    public void ClearOAuthTokens()
+    {
+        Current.EncryptedOAuthAccessToken = "";
+        Current.EncryptedOAuthRefreshToken = "";
+        Current.OAuthAccessTokenExpiresUtc = "";
+        Current.OAuthUserEmail = "";
+        Current.OAuthUserName = "";
+        Save(Current);
+    }
+
+    public string GetDecryptedOAuthAccessToken() => UnprotectString(Current.EncryptedOAuthAccessToken);
+    public string GetDecryptedOAuthRefreshToken() => UnprotectString(Current.EncryptedOAuthRefreshToken);
+    public bool HasOAuthSession() =>
+        !string.IsNullOrWhiteSpace(Current.OAuthUserEmail) &&
+        (!string.IsNullOrWhiteSpace(GetDecryptedOAuthRefreshToken()) || !string.IsNullOrWhiteSpace(GetDecryptedOAuthAccessToken()));
+
+    public static string ProtectString(string? plain)
     {
         if (string.IsNullOrWhiteSpace(plain)) return "";
         var plainBytes = Encoding.UTF8.GetBytes(plain.Trim());
@@ -139,7 +219,7 @@ public sealed class SettingsService
         return Convert.ToBase64String(protectedBytes);
     }
 
-    private static string UnprotectString(string? encryptedBase64)
+    public static string UnprotectString(string? encryptedBase64)
     {
         if (string.IsNullOrWhiteSpace(encryptedBase64)) return "";
         try

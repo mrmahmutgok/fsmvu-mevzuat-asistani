@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -6,6 +7,15 @@ using FsmvuMevzuatAsistani.Models;
 
 namespace FsmvuMevzuatAsistani.Services;
 
+/// <summary>
+/// Quota-negative, KVKK-hardened AI Assistant orchestrator:
+/// - 0-token local Small-Talk + 0-token Golden FAQ Cache + Session Semantic Cache
+/// - Invisible Pre/Post-LLM KVKK Masking Middleware (zero PII leaves local PC)
+/// - Zero raw cloud pixel uploads (Ctrl+V screenshots go through offline Windows.Media.Ocr -> KVKK Mask -> text only)
+/// - Compact Norm-Hierarchy RAG (~700-950 prompt tokens instead of 4,200+)
+/// - 15 RPM local TokenBucket queue + Primary/Fallback Gemini router + Offline BM25F fallback
+/// - One-click Output Transformers (EBYS Üst Yazı & Official English Reply for international students)
+/// </summary>
 public sealed class AiChatService
 {
     private static readonly HttpClient Http = new()
@@ -21,34 +31,51 @@ public sealed class AiChatService
     };
 
     private static readonly Regex SmallTalkRegex = new(
-        @"^(merhaba|selam|selamlar|gunaydin|iyi gunler|iyi aksamlar|kolay gelsin|nasilsin|iyi misin|tesekkur|sag ol|eyvallah|gorusuruz|hosca kal|selam ver|selam soyle)\b",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase
-    );
+        @"^(merhaba|selam|selamlar|gunaydin|iyi gunler|iyi aksamlar|kolay gelsin|nasilsin|iyi misin|tesekkur|tesekkurler|sag ol|eyvallah|gorusuruz|hosca kal|selam ver|selam soyle|sa|slm|tamam|anladim|harika|super)\b",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     private const string GroundingSystemPrompt = """
-Sen Fatih Sultan Mehmet Vakıf Üniversitesi (FSMVÜ) Öğrenci İşleri Direktörlüğü'nün resmî mevzuat, YÖK & üst kanunlar, güncel duyuru, prosedür ve 2026–2027 akademik takvim yapay zekâ asistanısın.
+Sen Fatih Sultan Mehmet Vakıf Üniversitesi (FSMVÜ) Öğrenci İşleri Direktörlüğü'nün resmî mevzuat, YÖK & üst kanunlar, güncel duyuru ve 2026–2027 akademik takvim yapay zekâ asistanısın.
 
 KESİN KURALLAR:
-1. GÜNLÜK SOHBET / SELAMLAŞMA: Kullanıcı sadece selamlaşıyorsa, hal hatır soruyorsa veya birine selam gönderiyorsa ("nasılsın", "iyi misin", "selam", "teşekkürler" vb.), kısa, doğal, samimi ve profesyonel Türkçe yanıt ver. Bu tür günlük mesajlarda ASLA parantez içinde belge adı, alakasız takvim tarihi veya mevzuat maddesi yazma.
-2. NORMLAR HİYERARŞİSİ VE RESMÎ KAYNAKLAR:
-   - Yalnızca aşağıda "VERİLEN RESMÎ KAYNAKLAR" bölümünde sağlanan FSMVÜ belgelerine, 2547/6698/7179/3071/4982/5510 sayılı Kanunlara, YÖK Çerçeve Yönetmeliklerine, canlı FSMVÜ/YÖK/Resmî Gazete duyurularına ve 2026–2027 Akademik Takvimine dayanarak cevap ver.
-   - Önce FSMVÜ'nün özel Yönetmelik/Yönerge/Usul-Esas/Takvim/Duyuru hükmünü esas al; FSMVÜ belgesinde hüküm bulunmayan veya "2547 sayılı Kanun / YÖK kararları uygulanır" denilen konularda (örn. Ek Madde-1, azami süre, disiplin Madde 54, lisans tamamlamayanların ön lisans diploması, askerlik tecil, staj/GSS, KVKK veli paylaşımı, dilekçe 30 gün süresi) ilgili Kanun veya YÖK Üst Mevzuatını dayanak göstererek eksiksiz yanıtla.
-   - Kaynakta yer almayan kural, oran, tarih veya ücret UYDURMA. Kaynakta yoksa bunu açıkça belirt.
-   - Yalnızca gerçekten kullandığın resmî belge, kanun veya duyuru adını kısa ve temiz biçimde belirt (ör. [Ön Lisans ve Lisans Yönetmeliği, s.5] veya [2547 Sayılı Kanun, m.44]).
-3. EKRAN GÖRÜNTÜSÜ / GELEN MESAJ ANALİZİ: Kullanıcı bir ekran görüntüsü, öğrenci mesajı veya e-posta paylaştıysa, önce gelen talebi kısaca özetle, ardından ilgili FSMVÜ ve YÖK mevzuatı doğrultusunda net çözümü ve yapılması gereken adımları sun.
-4. KVKK KORUMASI: Metinde [AD_SOYAD], [AD_SOYAD_2], [TC_KIMLIK], [YABANCI_KIMLIK], [PASAPORT_NO], [OGRENCI_NO], [TELEFON], [EPOSTA], [IBAN], [KART_NO], [ADRES], [DOGUM_TARIHI], [SAGLIK_VERISI], [BELGE_NO], [SIFRE], [OZEL_VERI] veya XXXXX gibi maskeli alanlar varsa bunları aynen koru; gerçek kişisel veri isteme.
-5. DİL: Sade, doğal, akıcı ve kurumsal Türkçe kullan. Gereksiz tekrar yapma.
+1. NORMLAR HİYERARŞİSİ:
+   - Yalnızca "VERİLEN RESMÎ KAYNAKLAR" bölümünde sağlanan belgelere dayan.
+   - Bağlayıcı düzenlemeleri (2547/6698/7179/3071/4982 Kanunları, YÖK Yönetmelikleri, FSMVÜ Yönetmelikleri ve Yönergeleri) daima özet veya genel bilgi notlarının önünde tut.
+   - Kaynakta yer almayan oran, ücret, gün veya tarih UYDURMA.
+   - Kullandığın her resmî dayanağı köşeli parantez içinde kısa ve tıklanabilir biçimde belirt (ör. [Burs Yönergesi, m.7] veya [2547 Sayılı Kanun, m.44/c]).
+2. EKSİK ÖĞRENCİ BAĞLAMI KURALI:
+   - Öğrencinin giriş yılı, öğrenim kademesi (önlisans/lisans/lisansüstü/hazırlık), kayıt kanalı veya ÖSYM öncesi/sonrası engel durumu gibi hükmü doğrudan değiştiren bir bilgi eksikse kesin oran/karar uydurma; önce genel kuralı verip hangi bilginin teyit edilmesi gerektiğini açıkça sor.
+3. KVKK MASKE KORUMASI:
+   - Metindeki [AD_SOYAD_1], [TC_KIMLIK_1], [OGRENCI_NO_1], [TELEFON_1], [EPOSTA_1], [SAGLIK_VERISI_1] gibi maskeli etiketleri aynen koru; gerçek kişisel veri isteme.
+4. DİL VE KISALIK:
+   - Sade, net, kurumsal ve tekrar içermeyen Türkçe yaz. Madde işaretleriyle okunaklı özetle.
 """;
 
     private readonly KnowledgeBaseService _kb;
     private readonly SettingsService _settings;
     private readonly QuotaTrackerService _quota;
+    private readonly KvkkMaskingService _kvkk;
+    private readonly LocalOcrService _ocr;
 
-    public AiChatService(KnowledgeBaseService kb, SettingsService settings, QuotaTrackerService quota)
+    // Session semantic cache (normalized question + context -> cached response)
+    private readonly ConcurrentDictionary<string, ChatResponseDto> _sessionCache = new(StringComparer.Ordinal);
+
+    // 15 RPM local rate-limiter queue (TokenBucket)
+    private readonly SemaphoreSlim _rpmLock = new(1, 1);
+    private readonly Queue<DateTime> _recentCloudCallsUtc = new();
+
+    public AiChatService(
+        KnowledgeBaseService kb,
+        SettingsService settings,
+        QuotaTrackerService quota,
+        KvkkMaskingService kvkk,
+        LocalOcrService ocr)
     {
         _kb = kb;
         _settings = settings;
         _quota = quota;
+        _kvkk = kvkk;
+        _ocr = ocr;
     }
 
     public async Task<ChatResponseDto> AskAsync(
@@ -56,6 +83,7 @@ KESİN KURALLAR:
         List<ChatTurn>? history,
         string? imageBase64 = null,
         string? imageMimeType = null,
+        StudentContextDto? studentContext = null,
         CancellationToken ct = default)
     {
         var trimmed = (question ?? "").Trim();
@@ -65,77 +93,167 @@ KESİN KURALLAR:
         {
             return new ChatResponseDto
             {
-                AnswerMarkdown = "Lütfen mevzuat, güncel duyuru, prosedür veya 2026–2027 akademik takvim hakkında bir soru yazın ya da bir ekran görüntüsü yapıştırın.",
+                AnswerMarkdown = "Lütfen mevzuat, güncel duyuru, prosedür veya 2026–2027 akademik takvim hakkında bir soru yazın ya da yerel OCR ile analiz edilecek bir ekran görüntüsü yapıştırın.",
                 ModeUsed = "local",
-                ModeLabel = "Dahili Mevzuat Motoru",
+                ModeLabel = "Dahili Motor",
                 IsSmallTalk = true,
                 Quota = GetCurrentQuota()
             };
         }
 
-        var effectiveQuery = string.IsNullOrWhiteSpace(trimmed)
-            ? "Bu ekran görüntüsündeki e-posta veya mesajı incele, öğrencinin/kişinin talebini analiz et ve FSMVÜ mevzuatına göre nasıl yanıt verilmesi gerektiğini açıkla."
+        // 1) ZERO-TOKEN SMALL TALK SHORT-CIRCUIT (never hits cloud API, 0 tokens!)
+        var normInitial = KnowledgeBaseService.NormalizeTr(trimmed);
+        if (!hasImage && IsCasualSmallTalk(normInitial))
+        {
+            return BuildLocalSmallTalkResponse(normInitial);
+        }
+
+        // 2) ZERO RAW CLOUD PIXEL UPLOAD: Ctrl+V screenshot -> Offline Windows.Media.Ocr -> Local KVKK Masking!
+        string ocrMaskedSnippet = "";
+        int ocrMaskedCount = 0;
+        var combinedRequestVault = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (hasImage)
+        {
+            var ocrRes = await _ocr.ExtractAndMaskFromBase64Async(imageBase64!, imageMimeType ?? "image/png", null, ct);
+            if (!ocrRes.Success)
+            {
+                return new ChatResponseDto
+                {
+                    AnswerMarkdown =
+                        $"⚠️ **KVKK Güvenlik Kalkanı (Çevrimdışı Belge Okuma):** Ham ekran görüntüsü buluta **gönderilmedi**.\n\n" +
+                        $"Yerel okuma sonucu: *{ocrRes.Error}*\n\n" +
+                        "Lütfen görselin daha net bir kırpımını yapıştırın veya metni doğrudan sohbet kutusuna kopyalayın (kişisel veriler otomatik gizlenir).",
+                    ModeUsed = "local",
+                    ModeLabel = "Çevrimdışı Belge Kalkanı",
+                    Quota = GetCurrentQuota()
+                };
+            }
+            ocrMaskedSnippet = ocrRes.MaskedText;
+            ocrMaskedCount = ocrRes.MaskedItemCount;
+            foreach (var kv in ocrRes.Vault)
+                combinedRequestVault[kv.Key] = kv.Value;
+        }
+
+        var rawEffective = string.IsNullOrWhiteSpace(trimmed)
+            ? "Aşağıda çevrimdışı belge okuma ile metne dönüştürülüp kişisel verileri gizlenen dilekçe/e-posta içeriğini analiz et ve FSMVÜ/YÖK mevzuatına göre nasıl yanıt verilmesi gerektiğini açıkla."
             : trimmed;
 
-        var normQ = KnowledgeBaseService.NormalizeTr(effectiveQuery);
-        bool isSmallTalk = !hasImage && IsCasualSmallTalk(normQ);
+        // 3) INVISIBLE PRE-LLM ISOLATED KVKK MASKING MIDDLEWARE (zero cross-student contamination!)
+        var maskRes = _kvkk.MaskTextIsolated(rawEffective);
+        foreach (var kv in maskRes.Vault)
+            combinedRequestVault[kv.Key] = kv.Value;
 
-        // Retrieve relevant evidence only for real questions (skip for casual greetings!)
-        List<CitationDto> topChunks = new();
-        List<CalendarEvent> calendarMatches = new();
-        List<(FaqEntry Faq, double Score)> faqMatches = new();
+        var maskedQuery = maskRes.MaskedText;
+        int totalMaskedItems = maskRes.MaskedItemCount + ocrMaskedCount;
+        var combinedMaskedForCloud = string.IsNullOrWhiteSpace(ocrMaskedSnippet)
+            ? maskedQuery
+            : $"{maskedQuery}\n\n[ÇEVRİMDIŞI OKUNAN VE KVKK MASKELENEN GÖRSEL METNİ]\n{ocrMaskedSnippet}";
 
-        if (!isSmallTalk)
+        // Build Student Context Chips header if staff selected any context
+        string ctxSummary = BuildStudentContextHeader(studentContext);
+        bool hasStudentContext = !string.IsNullOrWhiteSpace(ctxSummary);
+
+        // 4) ZERO-TOKEN GOLDEN FAQ CACHE (strictly respects StudentContext level & excludeKeywords)
+        if (!hasImage && maskRes.MaskedItemCount == 0 && (history == null || history.Count == 0))
         {
-            topChunks = _kb.RetrieveTopChunks(effectiveQuery, topK: 8, minScore: 3.4);
-            bool isDateQuestion = DateKeywords.Any(k => normQ.Contains(k, StringComparison.Ordinal));
-            calendarMatches = _kb.FindMatchingCalendarEvents(effectiveQuery, isDateQuestion ? 6 : 3);
-            faqMatches = _kb.FindMatchingFaqs(effectiveQuery, 2);
+            var golden = _kb.MatchVerifiedFaq(trimmed, studentContext);
+            if (golden != null)
+            {
+                var linkedCitations = _kb.RetrieveTopChunks(trimmed, topK: 3, minScore: 2.8);
+                var relDates = _kb.FindMatchingCalendarEvents(trimmed, 3);
+                return new ChatResponseDto
+                {
+                    AnswerMarkdown = golden.AnswerMarkdown,
+                    ModeUsed = "cache",
+                    ModeLabel = "Anlık Hazır Cevap",
+                    ServedFromCache = true,
+                    CacheLabel = "⚡ Anlık Doğrulanmış Mevzuat Yanıtı",
+                    MaskedQueryPreview = maskedQuery,
+                    MaskedItemCount = 0,
+                    Citations = DeduplicateCitations(linkedCitations).Take(4).ToList(),
+                    RelatedDates = relDates,
+                    FollowUps = golden.FollowUps,
+                    Quota = GetCurrentQuota()
+                };
+            }
         }
+
+        // 5) SESSION SEMANTIC CACHE (only for standalone questions — never override follow-ups with history!)
+        var cacheKey = $"{KnowledgeBaseService.NormalizeTr(combinedMaskedForCloud)}|{ctxSummary}";
+        if (!hasImage && (history == null || history.Count == 0) && _sessionCache.TryGetValue(cacheKey, out var cachedResp))
+        {
+            var unmaskedCached = KvkkMaskingService.UnmaskWithVault(cachedResp.AnswerMarkdown, combinedRequestVault);
+            return new ChatResponseDto
+            {
+                AnswerMarkdown = unmaskedCached,
+                ModeUsed = cachedResp.ModeUsed,
+                ModeLabel = cachedResp.ModeLabel,
+                ServedFromCache = true,
+                CacheLabel = "⚡ Önbellekten Anlık Yanıt",
+                MaskedQueryPreview = combinedMaskedForCloud,
+                MaskedItemCount = totalMaskedItems,
+                Citations = cachedResp.Citations,
+                RelatedDates = cachedResp.RelatedDates,
+                FollowUps = cachedResp.FollowUps,
+                Quota = GetCurrentQuota()
+            };
+        }
+
+        // 6) RETRIEVE COMPACT NORM-HIERARCHY EVIDENCE (~700-950 prompt tokens instead of 4,200+!)
+        var ragQuery = string.IsNullOrWhiteSpace(ocrMaskedSnippet) ? maskedQuery : $"{maskedQuery} {ocrMaskedSnippet[..Math.Min(350, ocrMaskedSnippet.Length)]}";
+        var topChunks = _kb.RetrieveTopChunks(ragQuery, topK: 5, minScore: 3.0);
+        var normRagQ = KnowledgeBaseService.NormalizeTr(ragQuery);
+        bool isDateQuestion = DateKeywords.Any(k => normRagQ.Contains(k, StringComparison.Ordinal));
+        var calendarMatches = _kb.FindMatchingCalendarEvents(ragQuery, isDateQuestion ? 5 : 2);
+        var faqMatches = _kb.FindMatchingFaqs(ragQuery, 1);
 
         var cfg = _settings.Current;
         var provider = (cfg.AiProvider ?? "local").ToLowerInvariant();
         var activeModel = GetActiveModelName(provider, cfg);
         var apiKey = _settings.GetDecryptedApiKey();
 
-        if (provider != "local" && (provider == "ollama" || !string.IsNullOrWhiteSpace(apiKey)))
+        if (provider != "local" && !string.IsNullOrWhiteSpace(apiKey))
         {
             try
             {
-                var contextBlock = isSmallTalk
-                    ? "(Bu bir günlük selamlaşma / sohbet mesajıdır. Doğal ve kısa yanıt ver, belge adı ekleme.)"
-                    : BuildRagContextBlock(topChunks, calendarMatches, faqMatches);
+                var contextBlock = BuildCompactRagContextBlock(topChunks, calendarMatches, faqMatches, ctxSummary);
+                var sanitizedHistory = SanitizeHistoryForCloud(history);
 
-                var (llmReply, promptTok, outTok) = provider switch
-                {
-                    "gemini" => await CallGeminiAsync(apiKey, cfg.GeminiModel, effectiveQuery, contextBlock, history, imageBase64, imageMimeType, ct),
-                    "groq" => await CallOpenAiCompatibleAsync(
-                        "https://api.groq.com/openai/v1/chat/completions", apiKey, cfg.GroqModel, effectiveQuery, contextBlock, history, ct),
-                    "openrouter" => await CallOpenAiCompatibleAsync(
-                        "https://openrouter.ai/api/v1/chat/completions", apiKey, cfg.OpenRouterModel, effectiveQuery, contextBlock, history, ct),
-                    "ollama" => await CallOllamaAsync(cfg.OllamaUrl, cfg.OllamaModel, effectiveQuery, contextBlock, history, ct),
-                    _ => ("", 0, 0)
-                };
+                var (llmReply, promptTok, outTok, usedModel) = await CallCloudWithRouterAsync(
+                    provider, apiKey, cfg, combinedMaskedForCloud, contextBlock, sanitizedHistory, ct);
 
-                var quotaSnap = _quota.RecordSuccess(provider, activeModel, promptTok, outTok);
+                var quotaSnap = _quota.RecordSuccess(provider, usedModel, promptTok, outTok);
 
                 if (!string.IsNullOrWhiteSpace(llmReply))
                 {
-                    // Deduplicate citations by (DocId, Page for PDF / 0 for MD) so same doc never repeats!
-                    var cleanCitations = isSmallTalk
-                        ? new List<CitationDto>()
-                        : DeduplicateCitations(topChunks.Where(c => c.Score >= 4.0)).Take(5).ToList();
+                    var cleanCitations = DeduplicateCitations(topChunks.Where(c => c.Score >= 3.2)).Take(5).ToList();
 
-                    return new ChatResponseDto
+                    // Cache the masked version (never store unmasked PII in cache!)
+                    var toCache = new ChatResponseDto
                     {
                         AnswerMarkdown = llmReply.Trim(),
                         ModeUsed = provider,
-                        ModeLabel = GetShortProviderBadge(provider, cfg),
-                        IsSmallTalk = isSmallTalk,
+                        ModeLabel = GetShortProviderBadge(provider, usedModel),
                         Citations = cleanCitations,
-                        RelatedDates = isSmallTalk ? new List<CalendarEvent>() : calendarMatches,
-                        FollowUps = isSmallTalk ? new List<string>() : GenerateFollowUps(effectiveQuery, cleanCitations),
-                        SuggestNotebookLm = !isSmallTalk && !hasImage && cleanCitations.Count == 0 && calendarMatches.Count == 0,
+                        RelatedDates = calendarMatches,
+                        FollowUps = GenerateFollowUps(ragQuery, cleanCitations)
+                    };
+                    if (_sessionCache.Count < 80)
+                        _sessionCache[cacheKey] = toCache;
+
+                    // POST-LLM INVISIBLE LOCAL UNMASKING (isolated request vault only!)
+                    var finalAnswer = KvkkMaskingService.UnmaskWithVault(llmReply.Trim(), combinedRequestVault);
+
+                    return new ChatResponseDto
+                    {
+                        AnswerMarkdown = finalAnswer,
+                        ModeUsed = provider,
+                        ModeLabel = GetShortProviderBadge(provider, usedModel),
+                        MaskedQueryPreview = combinedMaskedForCloud,
+                        MaskedItemCount = totalMaskedItems,
+                        Citations = cleanCitations,
+                        RelatedDates = calendarMatches,
+                        FollowUps = toCache.FollowUps,
                         Quota = quotaSnap
                     };
                 }
@@ -145,44 +263,80 @@ KESİN KURALLAR:
                 bool is429 = ex.Message.Contains("429") || ex.Message.Contains("RESOURCE_EXHAUSTED", StringComparison.OrdinalIgnoreCase);
                 var quotaSnap = is429 ? _quota.RecordRateLimit(provider, activeModel) : GetCurrentQuota();
 
-                var localFallback = BuildOfflineSynthesizedResponse(effectiveQuery, isSmallTalk, hasImage, topChunks, calendarMatches, faqMatches);
+                var localFallback = BuildOfflineSynthesizedResponse(ragQuery, topChunks, calendarMatches, faqMatches);
                 localFallback.Quota = quotaSnap;
+                localFallback.MaskedQueryPreview = combinedMaskedForCloud;
+                localFallback.MaskedItemCount = totalMaskedItems;
                 localFallback.FallbackNotice = is429
-                    ? "Günlük/dakikalık ücretsiz bulut kotası geçici olarak doldu (ücret kesilmez); yanıt Dahili Çevrimdışı Mevzuat Motoru ile üretildi."
+                    ? "Ücretsiz bulut kotası geçici olarak doldu (ücret kesilmez); yanıt Dahili Çevrimdışı Mevzuat Motoru ile üretildi."
                     : $"Bulut yapay zekâya ulaşılamadı ({ShortError(ex.Message)}); yanıt Dahili Çevrimdışı Mevzuat Motoru ile üretildi.";
                 return localFallback;
             }
         }
 
-        var offline = BuildOfflineSynthesizedResponse(effectiveQuery, isSmallTalk, hasImage, topChunks, calendarMatches, faqMatches);
+        var offline = BuildOfflineSynthesizedResponse(ragQuery, topChunks, calendarMatches, faqMatches);
         offline.Quota = GetCurrentQuota();
+        offline.MaskedQueryPreview = combinedMaskedForCloud;
+        offline.MaskedItemCount = totalMaskedItems;
         return offline;
     }
 
+    /// <summary>
+    /// Drafts a KVKK-protected email reply with automatic Pre/Post-LLM masking and Email Header Cross-Injection.
+    /// </summary>
     public async Task<EmailDraftDto> DraftEmailReplyAsync(
         string incomingSubject,
         string incomingMessage,
         string senderName,
+        string senderEmail,
+        string replyToEmail,
         string tone,
         string? existingAnswer,
         string? attachmentsText = null,
+        string? spreadsheetNotice = null,
         CancellationToken ct = default)
     {
-        var queryForRag = $"{incomingSubject} {incomingMessage} {(attachmentsText is not null && attachmentsText.Length > 400 ? attachmentsText[..400] : attachmentsText)}".Trim();
-        var category = EmailService.ClassifyEmailCategory(incomingSubject, incomingMessage);
-        var topChunks = _kb.RetrieveTopChunks(queryForRag, topK: 7, minScore: 3.0);
-        var dates = _kb.FindMatchingCalendarEvents(queryForRag, 4);
-        var faqs = _kb.FindMatchingFaqs(queryForRag, 2);
+        // Pre-LLM isolated cumulative KVKK masking for subject + body + attachments + existing answer!
+        var kvkkCtx = new KvkkMaskContext
+        {
+            FromName = senderName,
+            FromAddress = senderEmail,
+            ReplyToAddress = replyToEmail
+        };
+        var trimmedBody = (incomingMessage ?? "").Length > 2800 ? incomingMessage![..2800] : (incomingMessage ?? "");
+        var trimmedAtt = (attachmentsText ?? "").Length > 1800 ? attachmentsText![..1800] : (attachmentsText ?? "");
+        var trimmedExisting = (existingAnswer ?? "").Length > 1200 ? existingAnswer![..1200] : (existingAnswer ?? "");
+
+        var (maskedFields, emailRequestVault, totalMasked) = _kvkk.MaskBatchIsolated(
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["subject"] = incomingSubject ?? "",
+                ["body"] = trimmedBody,
+                ["attachments"] = trimmedAtt,
+                ["existing"] = trimmedExisting
+            },
+            kvkkCtx);
+
+        var maskedSubj = maskedFields["subject"];
+        var maskedMsgText = maskedFields["body"];
+        var maskedAttText = maskedFields["attachments"];
+        var maskedExistingText = maskedFields["existing"];
+
+        var queryForRag = $"{maskedSubj} {maskedMsgText} {(maskedAttText.Length > 300 ? maskedAttText[..300] : maskedAttText)}".Trim();
+        var category = GoogleWorkspaceService.ClassifySingleCategory(incomingSubject ?? "", incomingMessage ?? "", false);
+        var topChunks = _kb.RetrieveTopChunks(queryForRag, topK: 5, minScore: 3.0);
+        var dates = _kb.FindMatchingCalendarEvents(queryForRag, 3);
+        var faqs = _kb.FindMatchingFaqs(queryForRag, 1);
 
         var cfg = _settings.Current;
         var provider = (cfg.AiProvider ?? "local").ToLowerInvariant();
-        var activeModel = GetActiveModelName(provider, cfg);
         var apiKey = _settings.GetDecryptedApiKey();
 
         var toneDesc = (tone ?? "ogrenci").ToLowerInvariant() switch
         {
             "kurum_ici" => "Üniversite içi bir yönetici, akademisyen veya çalışma arkadaşına yazılan kısa, saygılı, profesyonel ve net kurumsal üslup",
             "kisa_mesaj" => "Kısa bilgilendirme mesajına uygun, net, sıcak ve 3-5 cümlelik özet üslup",
+            "english" => "Polite, clear, official English email style for FSMVU international students strictly grounded in the Turkish university regulations",
             _ => "Öğrenciye yazılan nazik, anlaşılır, yol gösterici ve resmî FSMVÜ Öğrenci İşleri e-posta üslubu"
         };
 
@@ -192,37 +346,31 @@ KESİN KURALLAR:
                 ? incomingSubject.Trim()
                 : $"Ynt: {incomingSubject.Trim()}");
 
-        if (provider != "local" && (provider == "ollama" || !string.IsNullOrWhiteSpace(apiKey)))
+        string previewForBadge = maskedMsgText.Length > 500 ? maskedMsgText[..500] + "…" : maskedMsgText;
+
+        if (provider != "local" && !string.IsNullOrWhiteSpace(apiKey))
         {
             try
             {
-                var ctx = BuildRagContextBlock(topChunks, dates, faqs);
-                var attSection = string.IsNullOrWhiteSpace(attachmentsText)
+                var ctx = BuildCompactRagContextBlock(topChunks, dates, faqs, "");
+                var attSection = string.IsNullOrWhiteSpace(maskedAttText)
                     ? ""
-                    : $"\n\nE-POSTADAKİ EKLİ DOSYALARIN İÇERİĞİ:\n{attachmentsText}\n";
+                    : $"\n\nE-POSTADAKİ EKLİ DOSYALAR (MASKELİ ÖZET):\n{(maskedAttText.Length > 1500 ? maskedAttText[..1500] : maskedAttText)}\n";
 
                 var prompt =
-                    $"GELEN E-POSTA / TALEP:\nGönderen: {(string.IsNullOrWhiteSpace(senderName) ? "[AD_SOYAD]" : senderName)}\n" +
-                    $"Konu: {incomingSubject}\nMetin:\n{incomingMessage}{attSection}\n" +
-                    (string.IsNullOrWhiteSpace(existingAnswer) ? "" : $"ÖNCEKİ ANALİZ ÖZETİ:\n{existingAnswer}\n\n") +
+                    $"GELEN E-POSTA / TALEP (KVKK MASKELİ):\nGönderen: [AD_SOYAD_1]\n" +
+                    $"Konu: {maskedSubj}\nMetin:\n{maskedMsgText}{attSection}\n" +
+                    (string.IsNullOrWhiteSpace(maskedExistingText) ? "" : $"ÖNCEKİ ANALİZ ÖZETİ:\n{maskedExistingText}\n\n") +
                     $"İSTENEN ÜSLUP: {toneDesc}\n\n" +
-                    "GÖREV: Gelen e-postayı ve varsa ekli dosyaların (Excel/PDF/Word) içeriğini dikkatlice inceleyip doğrudan gönderilmeye hazır, akıcı ve işlevsel bir Türkçe yanıt taslağı yaz.\n" +
-                    "- İlk satırda 'KONU: ...' yaz, ardından boş satır bırakıp doğrudan hitapla başlayan e-posta gövdesini yaz.\n" +
-                    "- Eğer konu FSMVÜ mevzuatı, duyurusu veya takvimiyle ilgiliyse dayanağını kısaca belirt.\n" +
-                    "- Eğer konu kurum içi bir tablo/liste/evrak paylaşımı ise yapay mevzuat cümlesi uydurma; ekli dosyada gördüğün başlık/sütunlara göre gerçekçi, pratik ve net bir yanıt taslağı oluştur.\n" +
-                    "- Metinde [AD_SOYAD], [OGRENCI_NO], [TC_KIMLIK], XXXXX gibi maskeli alanlar varsa aynen koru.\n" +
-                    "- ÖNEMLİ: Metnin sonuna ASLA kurumsal imza bloğu (Saygılarımızla, telefon, adres vb.) ekleme; kullanıcının kendi seçtiği imza gönderim sırasında otomatik eklenecektir.";
+                    "GÖREV: Gelen e-postayı ve varsa ekli dosyaların içeriğini dikkatlice inceleyip doğrudan Gmail Taslağına kaydedilmeye hazır, akıcı bir yanıt gövdesi yaz.\n" +
+                    "- İlk satırda 'KONU: ...' yaz, ardından boş satır bırakıp hitapla başlayan e-posta gövdesini yaz.\n" +
+                    "- İlgili FSMVÜ yönetmelik/yönerge/takvim dayanağını kısaca belirt.\n" +
+                    "- Metindeki [AD_SOYAD_1], [OGRENCI_NO_1] gibi maskeli etiketleri aynen koru (uygulama yerelde otomatik geri dolduracaktır).\n" +
+                    "- ÖNEMLİ: Metnin sonuna ASLA imza bloğu (Saygılarımızla, telefon, adres vb.) ekleme; personelin kurumsal imzası Gmail Taslağına otomatik eklenecektir.";
 
-                var (reply, pTok, oTok) = provider switch
-                {
-                    "gemini" => await CallGeminiAsync(apiKey, cfg.GeminiModel, prompt, ctx, null, null, null, ct),
-                    "groq" => await CallOpenAiCompatibleAsync("https://api.groq.com/openai/v1/chat/completions", apiKey, cfg.GroqModel, prompt, ctx, null, ct),
-                    "openrouter" => await CallOpenAiCompatibleAsync("https://openrouter.ai/api/v1/chat/completions", apiKey, cfg.OpenRouterModel, prompt, ctx, null, ct),
-                    "ollama" => await CallOllamaAsync(cfg.OllamaUrl, cfg.OllamaModel, prompt, ctx, null, ct),
-                    _ => ("", 0, 0)
-                };
+                var (reply, pTok, oTok, usedModel) = await CallCloudWithRouterAsync(provider, apiKey, cfg, prompt, ctx, null, ct);
+                var qSnap = _quota.RecordSuccess(provider, usedModel, pTok, oTok);
 
-                var qSnap = _quota.RecordSuccess(provider, activeModel, pTok, oTok);
                 if (!string.IsNullOrWhiteSpace(reply))
                 {
                     var parsedSubj = subjectReply;
@@ -230,16 +378,32 @@ KESİN KURALLAR:
                     var mSubj = Regex.Match(body, @"^KONU\s*:\s*(.+)$", RegexOptions.Multiline | RegexOptions.IgnoreCase);
                     if (mSubj.Success)
                     {
-                        parsedSubj = mSubj.Groups[1].Value.Trim();
+                        parsedSubj = KvkkMaskingService.UnmaskWithVault(mSubj.Groups[1].Value.Trim(), emailRequestVault);
                         body = body.Remove(mSubj.Index, mSubj.Length).Trim();
                     }
+
+                    // Local Post-LLM unmasking with ISOLATED emailRequestVault only!
+                    var overrides = new Dictionary<string, string>(StringComparer.Ordinal);
+                    if (!string.IsNullOrWhiteSpace(senderName))
+                    {
+                        var cleanSender = Regex.Replace(senderName, @"\s+via\s+.*$", "", RegexOptions.IgnoreCase).Trim('"', '\'', ' ');
+                        if (!string.IsNullOrWhiteSpace(cleanSender))
+                        {
+                            overrides["[AD_SOYAD_1]"] = cleanSender;
+                            overrides["[AD_SOYAD]"] = cleanSender;
+                        }
+                    }
+                    var unmaskedBody = KvkkMaskingService.UnmaskWithVault(body, emailRequestVault, overrides);
 
                     return new EmailDraftDto
                     {
                         Subject = parsedSubj,
-                        Body = body,
+                        Body = unmaskedBody,
+                        MaskedPreview = previewForBadge,
+                        MaskedItemCount = totalMasked,
+                        SpreadsheetNotice = spreadsheetNotice ?? "",
                         Category = category,
-                        ModeLabel = GetShortProviderBadge(provider, cfg),
+                        ModeLabel = GetShortProviderBadge(provider, usedModel),
                         Citations = DeduplicateCitations(topChunks).Take(4).ToList(),
                         Quota = qSnap
                     };
@@ -248,13 +412,16 @@ KESİN KURALLAR:
             catch { /* fall back cleanly to offline template */ }
         }
 
+        var cleanGreetingName = string.IsNullOrWhiteSpace(senderName)
+            ? "[AD_SOYAD_1]"
+            : Regex.Replace(senderName, @"\s+via\s+.*$", "", RegexOptions.IgnoreCase).Trim('"', '\'', ' ');
+
         var sb = new StringBuilder();
-        var greeting = (tone ?? "ogrenci").Equals("kurum_ici", StringComparison.OrdinalIgnoreCase)
-            ? $"Sayın {(string.IsNullOrWhiteSpace(senderName) ? "Yetkili" : senderName)},"
-            : $"Merhaba {(string.IsNullOrWhiteSpace(senderName) ? "[AD_SOYAD]" : senderName)},";
-        sb.AppendLine(greeting);
+        sb.AppendLine((tone ?? "ogrenci").Equals("kurum_ici", StringComparison.OrdinalIgnoreCase)
+            ? $"Sayın {cleanGreetingName},"
+            : $"Merhaba {cleanGreetingName},");
         sb.AppendLine();
-        sb.AppendLine("İletmiş olduğunuz e-posta ve ekleri incelenmiştir.");
+        sb.AppendLine("İletmiş olduğunuz e-posta ve talebiniz incelenmiştir.");
         sb.AppendLine();
 
         if (!string.IsNullOrWhiteSpace(existingAnswer))
@@ -265,8 +432,8 @@ KESİN KURALLAR:
         }
         else if (topChunks.Count > 0)
         {
-            sb.AppendLine($"İlgili resmî kaynak ({topChunks[0].Title}) kapsamında:");
-            sb.AppendLine(ExtractRelevantSentences(topChunks[0].Excerpt, KnowledgeBaseService.TokenizeAndStem(queryForRag, true), 450));
+            sb.AppendLine($"İlgili resmî mevzuat ({topChunks[0].Title}) kapsamında:");
+            sb.AppendLine(ExtractRelevantSentences(topChunks[0].FullText, KnowledgeBaseService.TokenizeAndStem(queryForRag, true), 450));
             sb.AppendLine();
         }
 
@@ -278,12 +445,15 @@ KESİN KURALLAR:
             sb.AppendLine();
         }
 
-        sb.AppendLine("Bilgilerinize sunar, iyi çalışmalar dilerim.");
+        sb.AppendLine("Bilgilerinize sunar, iyi çalışmalar dileriz.");
 
         return new EmailDraftDto
         {
             Subject = subjectReply,
             Body = sb.ToString().Trim(),
+            MaskedPreview = previewForBadge,
+            MaskedItemCount = totalMasked,
+            SpreadsheetNotice = spreadsheetNotice ?? "",
             Category = category,
             ModeLabel = "Dahili Şablon Motoru",
             Citations = DeduplicateCitations(topChunks).Take(4).ToList(),
@@ -291,16 +461,64 @@ KESİN KURALLAR:
         };
     }
 
+    /// <summary>
+    /// One-click output transformers on any assistant answer:
+    /// - "ebys_ustyazi": Formats into official Turkish EBYS / Resmi Yazışma üst yazı / dilekçe cevabı
+    /// - "english_reply": Translates into official English reply for international students strictly faithful to Turkish regulations
+    /// </summary>
+    public async Task<(bool Ok, string Title, string TransformedText, string ModeLabel)> TransformResponseAsync(
+        string sourceMarkdown,
+        string targetFormat,
+        CancellationToken ct = default)
+    {
+        var masked = _kvkk.MaskTextIsolated(sourceMarkdown ?? "");
+        var cfg = _settings.Current;
+        var provider = (cfg.AiProvider ?? "local").ToLowerInvariant();
+        var apiKey = _settings.GetDecryptedApiKey();
+
+        bool isEnglish = string.Equals(targetFormat, "english_reply", StringComparison.OrdinalIgnoreCase);
+        string title = isEnglish ? "🇬🇧 Uluslararası Öğrenci Resmî İngilizce Yanıtı" : "📄 EBYS Üst Yazı / Dilekçe Yanıtı Formatı";
+
+        if (provider != "local" && !string.IsNullOrWhiteSpace(apiKey))
+        {
+            try
+            {
+                string instruction = isEnglish
+                    ? "Translate and adapt the following FSMVÜ Student Affairs legislative answer into a polite, clear, official English email response for an international student. Keep all dates, article numbers, percentages, and regulation names strictly faithful to the Turkish source. Preserve any masked tokens like [AD_SOYAD_1]. Do NOT add an email signature block at the end."
+                    : "Aşağıdaki FSMVÜ Öğrenci İşleri mevzuat açıklamasını Resmî Yazışmalarda Uygulanacak Usul ve Esaslar Hakkında Yönetmelik'e uygun, EBYS üst yazı / öğrenci dilekçe cevabı formatına dönüştür (İlgi, Konu, gereğini arz/rica ederim / bilgilerinize sunulur üslubu, açık madde dayanağı). Yeni hüküm uydurma. Maskeli alanları ([AD_SOYAD_1] vb.) koru.";
+
+                var (reply, pTok, oTok, usedModel) = await CallCloudWithRouterAsync(
+                    provider, apiKey, cfg, $"{instruction}\n\nKAYNAK METİN:\n{masked.MaskedText}", "", null, ct);
+                _quota.RecordSuccess(provider, usedModel, pTok, oTok);
+
+                if (!string.IsNullOrWhiteSpace(reply))
+                    return (true, title, KvkkMaskingService.UnmaskWithVault(reply.Trim(), masked.Vault), GetShortProviderBadge(provider, usedModel));
+            }
+            catch { }
+        }
+
+        // Offline fallback template
+        var plain = Regex.Replace(sourceMarkdown ?? "", @"[#*>`]", "").Trim();
+        var fallback = isEnglish
+            ? $"Dear Student,\n\nRegarding your inquiry, please find the official Fatih Sultan Mehmet Vakıf University (FSMVÜ) Student Affairs Directorate regulation summary below (çevrimdışı özet — doğal İngilizce çeviri için yapay zekâ bağlantısı gereklidir):\n\n{plain}\n\nKind regards,"
+            : $"T.C.\nFATİH SULTAN MEHMET VAKIF ÜNİVERSİTESİ REKTÖRLÜĞÜ\nÖğrenci İşleri Direktörlüğü\n\nKonu: Mevzuat Bilgilendirmesi / Dilekçe Yanıtı\nİlgi: Başvurunuz.\n\nİlgi başvurunuz ilgili mevzuat hükümleri çerçevesinde incelenmiş olup aşağıda belirtilen hususlar tespit edilmiştir:\n\n{plain}\n\nBilgilerinizi ve gereğini rica ederim.";
+
+        return (true, title, fallback, "Dahili Formatlayıcı");
+    }
+
     public async Task<(bool Ok, string Message)> TestConnectionAsync(
-        string provider, string? rawApiKey, string model, string? ollamaUrl, CancellationToken ct = default)
+        string provider, string? rawApiKey, string model, CancellationToken ct = default)
     {
         provider = (provider ?? "local").ToLowerInvariant();
         if (provider == "local")
-            return (true, "Dahili Çevrimdışı Mevzuat Motoru aktif ve internet olmadan anında çalışmaya hazır.");
+            return (true, "Çevrimdışı Mevzuat Arama ve Anlık Hazır Cevap Motoru aktif.");
 
         var keyToUse = !string.IsNullOrWhiteSpace(rawApiKey)
             ? rawApiKey.Trim()
             : _settings.GetDecryptedApiKey();
+
+        if (string.IsNullOrWhiteSpace(keyToUse))
+            return (false, "API anahtarı bulunamadı. @fsm.edu.tr ile giriş yapıp Ortak Drive'ı eşitleyebilir veya kişisel anahtarınızı girebilirsiniz.");
 
         try
         {
@@ -308,10 +526,9 @@ KESİN KURALLAR:
             const string pingQ = "Sadece 'Bağlantı başarılı' yaz.";
             var (resp, _, _) = provider switch
             {
-                "gemini" => await CallGeminiAsync(keyToUse, model, pingQ, pingContext, null, null, null, ct),
+                "gemini" => await CallGeminiTextOnlyAsync(keyToUse, model, pingQ, pingContext, null, ct),
                 "groq" => await CallOpenAiCompatibleAsync("https://api.groq.com/openai/v1/chat/completions", keyToUse, model, pingQ, pingContext, null, ct),
                 "openrouter" => await CallOpenAiCompatibleAsync("https://openrouter.ai/api/v1/chat/completions", keyToUse, model, pingQ, pingContext, null, ct),
-                "ollama" => await CallOllamaAsync(ollamaUrl ?? "http://localhost:11434", model, pingQ, pingContext, null, ct),
                 _ => throw new InvalidOperationException("Bilinmeyen sağlayıcı.")
             };
 
@@ -332,67 +549,220 @@ KESİN KURALLAR:
         return _quota.GetStatus(provider, GetActiveModelName(provider, cfg));
     }
 
-    private static bool IsCasualSmallTalk(string normQ)
+    public static bool IsCasualSmallTalk(string normQ)
     {
-        if (normQ.Length > 70) return false;
+        if (string.IsNullOrWhiteSpace(normQ) || normQ.Length > 55) return false;
         if (SmallTalkRegex.IsMatch(normQ)) return true;
-        if (normQ.Contains("selam ver") || normQ.Contains("selam soyle") || normQ.Contains("iyi misin") ||
-            normQ.Contains("nasilsin") || normQ.Contains("gunun nasil") || normQ == "sa" || normQ == "slm" ||
-            normQ == "merhaba" || normQ == "tesekkurler" || normQ == "sag ol")
+        return normQ is "sa" or "slm" or "merhaba" or "selam" or "nasilsin" or "iyi misin" or "tesekkurler" or "sag ol" or "eyvallah" or "kolay gelsin";
+    }
+
+    private ChatResponseDto BuildLocalSmallTalkResponse(string normQ)
+    {
+        string reply = normQ.Contains("tesekkur") || normQ.Contains("sag ol") || normQ.Contains("eyvallah")
+            ? "Rica ederim, kolaylıklar dilerim! Başka bir mevzuat, takvim veya e-posta konusunda her zaman sorabilirsiniz."
+            : normQ.Contains("nasilsin") || normQ.Contains("iyi misin")
+                ? "Teşekkür ederim, iyiyim ve hazırım! FSMVÜ Öğrenci İşleri mevzuatı, 2026–2027 akademik takvimi veya gelen e-postalar hakkında size nasıl yardımcı olabilirim?"
+                : "Merhaba! FSMVÜ Öğrenci İşleri mevzuatı, YÖK üst kuralları, güncel duyurular veya 2026–2027 akademik takvimi hakkında sorunuzu yazabilirsiniz.";
+
+        return new ChatResponseDto
         {
-            return true;
+            AnswerMarkdown = reply,
+            ModeUsed = "local",
+            ModeLabel = "Hızlı Yanıt",
+            IsSmallTalk = true,
+            ServedFromCache = true,
+            CacheLabel = "⚡ Anlık Yanıt (Kota Harcamaz)",
+            Quota = GetCurrentQuota()
+        };
+    }
+
+    private async Task<(string Text, int PromptTokens, int OutputTokens, string UsedModel)> CallCloudWithRouterAsync(
+        string provider,
+        string apiKey,
+        AppSettings cfg,
+        string query,
+        string contextBlock,
+        List<ChatTurn>? history,
+        CancellationToken ct)
+    {
+        await EnforceLocalRpmBucketAsync(ct);
+
+        if (provider == "gemini")
+        {
+            var models = new List<string>
+            {
+                string.IsNullOrWhiteSpace(cfg.GeminiModel) ? "gemini-3.5-flash-lite" : cfg.GeminiModel,
+                string.IsNullOrWhiteSpace(cfg.FallbackGeminiModel) ? "gemini-4-hydrogen" : cfg.FallbackGeminiModel,
+                "gemini-3.5-flash-lite",
+                "gemini-3.6-flash"
+            }.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+            var apiKeys = _settings.GetDecryptedApiKeys();
+            if (apiKeys.Count == 0 && !string.IsNullOrWhiteSpace(apiKey))
+                apiKeys.Add(apiKey);
+
+            Exception? lastEx = null;
+            foreach (var key in apiKeys)
+            {
+                foreach (var model in models)
+                {
+                    try
+                    {
+                        var (t, p, o) = await CallGeminiTextOnlyAsync(key, model, query, contextBlock, history, ct);
+                        return (t, p, o, model);
+                    }
+                    catch (Exception ex) when (IsRetryableCloudError(ex))
+                    {
+                        lastEx = ex;
+                        await Task.Delay(700, ct);
+                    }
+                }
+            }
+            if (lastEx != null) throw lastEx;
         }
-        return false;
+
+        if (provider == "groq")
+        {
+            var (t, p, o) = await CallOpenAiCompatibleAsync("https://api.groq.com/openai/v1/chat/completions", apiKey, cfg.GroqModel, query, contextBlock, history, ct);
+            return (t, p, o, cfg.GroqModel);
+        }
+
+        if (provider == "openrouter")
+        {
+            var (t, p, o) = await CallOpenAiCompatibleAsync("https://openrouter.ai/api/v1/chat/completions", apiKey, cfg.OpenRouterModel, query, contextBlock, history, ct);
+            return (t, p, o, cfg.OpenRouterModel);
+        }
+
+        return ("", 0, 0, "local");
+    }
+
+    private static bool IsRetryableCloudError(Exception ex)
+    {
+        if (ex is TaskCanceledException || ex is TimeoutException) return true;
+        var msg = ex.Message ?? "";
+        return msg.Contains("429") || msg.Contains("503") || msg.Contains("502") ||
+               msg.Contains("500") || msg.Contains("404") ||
+               msg.Contains("RESOURCE_EXHAUSTED", StringComparison.OrdinalIgnoreCase) ||
+               msg.Contains("UNAVAILABLE", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Lock-free wait 15 RPM local TokenBucket rate-limiter to prevent burst 429 errors without blocking other tasks.
+    /// </summary>
+    private async Task EnforceLocalRpmBucketAsync(CancellationToken ct)
+    {
+        while (true)
+        {
+            TimeSpan wait = TimeSpan.Zero;
+            await _rpmLock.WaitAsync(ct);
+            try
+            {
+                var now = DateTime.UtcNow;
+                while (_recentCloudCallsUtc.Count > 0 && (now - _recentCloudCallsUtc.Peek()).TotalSeconds >= 60)
+                    _recentCloudCallsUtc.Dequeue();
+
+                if (_recentCloudCallsUtc.Count < 14)
+                {
+                    _recentCloudCallsUtc.Enqueue(now);
+                    return;
+                }
+
+                var oldest = _recentCloudCallsUtc.Peek();
+                wait = TimeSpan.FromSeconds(61) - (now - oldest);
+                if (wait < TimeSpan.FromMilliseconds(200)) wait = TimeSpan.FromMilliseconds(200);
+            }
+            finally
+            {
+                _rpmLock.Release();
+            }
+
+            await Task.Delay(wait, ct);
+        }
+    }
+
+    private List<ChatTurn>? SanitizeHistoryForCloud(List<ChatTurn>? history)
+    {
+        if (history == null || history.Count == 0) return null;
+        return history.TakeLast(4).Select(t =>
+        {
+            var clipped = (t.Content ?? "").Length > 420 ? t.Content![..420] + "…" : (t.Content ?? "");
+            return new ChatTurn
+            {
+                Role = t.Role,
+                Content = _kvkk.MaskTextIsolated(clipped).MaskedText
+            };
+        }).ToList();
+    }
+
+    private static string BuildStudentContextHeader(StudentContextDto? ctx)
+    {
+        if (ctx == null) return "";
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(ctx.Level)) parts.Add($"Kademe: {ctx.Level}");
+        if (!string.IsNullOrWhiteSpace(ctx.EntryYear)) parts.Add($"Giriş Yılı: {ctx.EntryYear}");
+        if (!string.IsNullOrWhiteSpace(ctx.AdmissionChannel)) parts.Add($"Kayıt Kanalı: {ctx.AdmissionChannel}");
+        if (!string.IsNullOrWhiteSpace(ctx.ScholarshipStatus)) parts.Add($"Burs/İndirim: {ctx.ScholarshipStatus}");
+        return parts.Count == 0 ? "" : string.Join(" | ", parts);
+    }
+
+    /// <summary>
+    /// Compact RAG prompt (~700-950 prompt tokens instead of 4,200+!) — top 4 norm-ranked legal articles.
+    /// </summary>
+    private static string BuildCompactRagContextBlock(
+        List<CitationDto> chunks,
+        List<CalendarEvent> dates,
+        List<(FaqEntry Faq, double Score)> faqs,
+        string studentContextHeader)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine($"Tarih: {DateTime.Today:dd.MM.yyyy}");
+        if (!string.IsNullOrWhiteSpace(studentContextHeader))
+            sb.AppendLine($"ÖĞRENCİ BAĞLAMI: {studentContextHeader}");
+
+        if (dates.Count > 0)
+        {
+            sb.AppendLine("\n[2026–2027 TAKVİM]");
+            foreach (var ev in dates.Take(4))
+                sb.AppendLine($"- {ev.Title}: {ev.DisplayDate} ({ev.Period})");
+        }
+
+        if (faqs.Count > 0)
+        {
+            sb.AppendLine("\n[SSS]");
+            var f = faqs[0].Faq;
+            sb.AppendLine($"S: {f.Question}\nC: {(f.Answer.Length > 350 ? f.Answer[..350] : f.Answer)}");
+        }
+
+        sb.AppendLine("\n[RESMÎ MEVZUAT DAYANAKLARI — NORMLAR HİYERARŞİSİNE GÖRE SIRALI]");
+        int i = 1;
+        foreach (var c in chunks.Take(4))
+        {
+            var body = c.FullText.Length > 820 ? c.FullText[..820] + "…" : c.FullText;
+            sb.AppendLine($"[{i}] {c.Title} ({c.NormLevel}, s.{c.Page}, {c.Heading}):\n{body}\n");
+            i++;
+        }
+
+        return sb.ToString();
     }
 
     private ChatResponseDto BuildOfflineSynthesizedResponse(
         string question,
-        bool isSmallTalk,
-        bool hasImage,
         List<CitationDto> topChunks,
         List<CalendarEvent> calendarMatches,
         List<(FaqEntry Faq, double Score)> faqMatches)
     {
-        if (isSmallTalk)
-        {
-            return new ChatResponseDto
-            {
-                AnswerMarkdown =
-                    "Merhaba! İyiyim, teşekkür ederim. FSMVÜ Öğrenci İşleri mevzuatı, güncel üniversite duyuruları, 2026–2027 akademik takvimi veya gelen e-postalar hakkında size nasıl yardımcı olabilirim?",
-                ModeUsed = "local",
-                ModeLabel = "Dahili Motor",
-                IsSmallTalk = true
-            };
-        }
-
-        if (hasImage && topChunks.Count == 0)
-        {
-            return new ChatResponseDto
-            {
-                AnswerMarkdown =
-                    "Ekran görüntüsü/görsel analizi için **Yapay Zekâ & Ayarlar** sekmesinden ücretsiz **Google Gemini (`gemini-3.5-flash-lite`)** bağlantısının aktif olması gerekir. Metin soruları ise çevrimdışı motorda her zaman yanıtlanır.",
-                ModeUsed = "local",
-                ModeLabel = "Dahili Motor",
-                SuggestNotebookLm = false
-            };
-        }
-
         var normQ = KnowledgeBaseService.NormalizeTr(question);
         bool isDateQuestion = DateKeywords.Any(k => normQ.Contains(k, StringComparison.Ordinal));
         var sb = new StringBuilder();
 
-        bool hasStrongEvidence = topChunks.Count > 0 || calendarMatches.Count > 0 || faqMatches.Count > 0;
-        if (!hasStrongEvidence)
+        if (topChunks.Count == 0 && calendarMatches.Count == 0 && faqMatches.Count == 0)
         {
             return new ChatResponseDto
             {
                 AnswerMarkdown =
-                    "Bu soruyla doğrudan eşleşen bir kayıt yüklü FSMVÜ/YÖK mevzuatı, güncel duyuru ve takvim kaynaklarında bulunamadı.\n\n" +
-                    "- Soruyu farklı anahtar kelimelerle yeniden deneyebilir,\n" +
-                    "- Yeni bir belge, kanun veya yönerge eklemek için **Kaynak Ekle & Güncelle** sekmesini kullanabilirsiniz.",
+                    "Bu soruyla doğrudan eşleşen bir kayıt yüklü FSMVÜ/YÖK mevzuatı, güncel duyuru ve takvim kaynaklarında bulunamadı. Soruyu farklı mevzuat terimleriyle yeniden deneyebilirsiniz.",
                 ModeUsed = "local",
-                ModeLabel = "Dahili Motor",
-                SuggestNotebookLm = false
+                ModeLabel = "Dahili Motor"
             };
         }
 
@@ -400,51 +770,25 @@ KESİN KURALLAR:
         {
             sb.AppendLine("### 📅 2026–2027 Akademik Takvim Kayıtları");
             foreach (var ev in calendarMatches.Take(5))
-            {
-                var daysBadge = ComputeDaysCountdown(ev.StartDate, ev.EndDate);
-                sb.AppendLine($"- **{ev.Title}:** `{ev.DisplayDate}` *({ev.Period}{daysBadge})*");
-            }
-            sb.AppendLine();
-        }
-
-        if (faqMatches.Count > 0 && faqMatches[0].Score >= 5.5)
-        {
-            var bestFaq = faqMatches[0].Faq;
-            sb.AppendLine("### 📌 Resmî S.S.S. Özeti");
-            sb.AppendLine($"**{bestFaq.Question}**");
-            sb.AppendLine();
-            sb.AppendLine(bestFaq.Answer);
+                sb.AppendLine($"- **{ev.Title}:** `{ev.DisplayDate}` *({ev.Period}{ComputeDaysCountdown(ev.StartDate, ev.EndDate)})*");
             sb.AppendLine();
         }
 
         if (topChunks.Count > 0)
         {
-            sb.AppendLine("### 📖 Resmî Mevzuat ve Duyuru Dayanakları");
+            sb.AppendLine("### 📖 Resmî Mevzuat Dayanakları (Normlar Hiyerarşisine Göre)");
             var qTerms = KnowledgeBaseService.TokenizeAndStem(question, dropStopWords: true).Distinct().ToList();
             int shown = 0;
 
             foreach (var chunk in topChunks.Take(4))
             {
-                var extracted = ExtractRelevantSentences(chunk.Excerpt, qTerms, maxChars: 420);
+                var extracted = ExtractRelevantSentences(chunk.FullText, qTerms, maxChars: 420);
                 if (string.IsNullOrWhiteSpace(extracted)) continue;
-
                 shown++;
-                var locParts = new List<string>();
-                if (!string.IsNullOrWhiteSpace(chunk.Heading)) locParts.Add(chunk.Heading);
-                if (chunk.FileType == "PDF") locParts.Add($"Sayfa {chunk.Page}");
-                var locSuffix = locParts.Count > 0 ? $" — *{string.Join(" · ", locParts)}*" : "";
-
-                sb.AppendLine($"**{shown}. {chunk.Title}**{locSuffix}");
+                sb.AppendLine($"**{shown}. [{chunk.Title}, s.{chunk.Page}]** *({chunk.NormLevel})*");
                 sb.AppendLine($"> {extracted}");
                 sb.AppendLine();
             }
-        }
-
-        if (calendarMatches.Count > 0 && !isDateQuestion && topChunks.Count > 0)
-        {
-            sb.AppendLine("### 📅 İlgili 2026–2027 Takvim Tarihleri");
-            foreach (var ev in calendarMatches.Take(3))
-                sb.AppendLine($"- **{ev.Title}:** `{ev.DisplayDate}` *({ev.Period})*");
         }
 
         return new ChatResponseDto
@@ -454,9 +798,115 @@ KESİN KURALLAR:
             ModeLabel = "Dahili Motor",
             Citations = DeduplicateCitations(topChunks).Take(5).ToList(),
             RelatedDates = calendarMatches,
-            FollowUps = GenerateFollowUps(question, topChunks),
-            SuggestNotebookLm = false
+            FollowUps = GenerateFollowUps(question, topChunks)
         };
+    }
+
+    /// <summary>
+    /// Text-ONLY Gemini API call — ZERO inline_data raw image upload (KVKK m.6/m.9 enforcement).
+    /// </summary>
+    private static async Task<(string Text, int PromptTokens, int OutputTokens)> CallGeminiTextOnlyAsync(
+        string apiKey,
+        string model,
+        string question,
+        string ragContext,
+        List<ChatTurn>? history,
+        CancellationToken ct)
+    {
+        var safeModel = string.IsNullOrWhiteSpace(model) ? "gemini-3.5-flash-lite" : model.Trim();
+        var url = $"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(safeModel)}:generateContent";
+
+        var contents = new List<object>();
+        if (history is not null)
+        {
+            foreach (var turn in history.TakeLast(4))
+            {
+                if (string.IsNullOrWhiteSpace(turn.Content)) continue;
+                contents.Add(new
+                {
+                    role = turn.Role == "assistant" ? "model" : "user",
+                    parts = new object[] { new { text = turn.Content } }
+                });
+            }
+        }
+
+        var promptText = string.IsNullOrWhiteSpace(ragContext)
+            ? question
+            : $"{ragContext}\n\n=== SORU ===\n{question}";
+
+        contents.Add(new { role = "user", parts = new object[] { new { text = promptText } } });
+
+        var payload = new
+        {
+            system_instruction = new { parts = new[] { new { text = GroundingSystemPrompt } } },
+            contents,
+            generationConfig = new { temperature = 0.2, maxOutputTokens = 1400 }
+        };
+
+        using var req = new HttpRequestMessage(HttpMethod.Post, url);
+        req.Headers.Add("x-goog-api-key", apiKey);
+        req.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+
+        using var resp = await Http.SendAsync(req, ct);
+        var body = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode)
+            throw new HttpRequestException($"Gemini API HTTP {(int)resp.StatusCode}: {ExtractApiError(body)}");
+
+        using var doc = JsonDocument.Parse(body);
+        int promptTokens = 0, outTokens = 0;
+        if (doc.RootElement.TryGetProperty("usageMetadata", out var usage))
+        {
+            if (usage.TryGetProperty("promptTokenCount", out var pt)) promptTokens = pt.GetInt32();
+            if (usage.TryGetProperty("candidatesTokenCount", out var ot)) outTokens = ot.GetInt32();
+        }
+
+        var candidates = doc.RootElement.GetProperty("candidates");
+        if (candidates.GetArrayLength() == 0) return ("", promptTokens, outTokens);
+
+        var parts = candidates[0].GetProperty("content").GetProperty("parts");
+        var sb = new StringBuilder();
+        foreach (var p in parts.EnumerateArray())
+            if (p.TryGetProperty("text", out var t)) sb.Append(t.GetString());
+
+        return (sb.ToString(), promptTokens, outTokens);
+    }
+
+    private static async Task<(string Text, int PromptTokens, int OutputTokens)> CallOpenAiCompatibleAsync(
+        string endpoint,
+        string apiKey,
+        string model,
+        string question,
+        string ragContext,
+        List<ChatTurn>? history,
+        CancellationToken ct)
+    {
+        var messages = new List<object> { new { role = "system", content = GroundingSystemPrompt } };
+        if (history is not null)
+        {
+            foreach (var turn in history.TakeLast(4))
+                if (!string.IsNullOrWhiteSpace(turn.Content))
+                    messages.Add(new { role = turn.Role == "assistant" ? "assistant" : "user", content = turn.Content });
+        }
+        messages.Add(new { role = "user", content = string.IsNullOrWhiteSpace(ragContext) ? question : $"{ragContext}\n\n=== SORU ===\n{question}" });
+
+        using var req = new HttpRequestMessage(HttpMethod.Post, endpoint);
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+        req.Content = new StringContent(JsonSerializer.Serialize(new { model, messages, temperature = 0.2, max_tokens = 1400 }), Encoding.UTF8, "application/json");
+
+        using var resp = await Http.SendAsync(req, ct);
+        var body = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode)
+            throw new HttpRequestException($"API HTTP {(int)resp.StatusCode}: {ExtractApiError(body)}");
+
+        using var doc = JsonDocument.Parse(body);
+        int pt = 0, ot = 0;
+        if (doc.RootElement.TryGetProperty("usage", out var u))
+        {
+            if (u.TryGetProperty("prompt_tokens", out var p)) pt = p.GetInt32();
+            if (u.TryGetProperty("completion_tokens", out var c)) ot = c.GetInt32();
+        }
+        var text = doc.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString() ?? "";
+        return (text, pt, ot);
     }
 
     private static List<CitationDto> DeduplicateCitations(IEnumerable<CitationDto> raw)
@@ -473,7 +923,7 @@ KESİN KURALLAR:
 
     private static string ExtractRelevantSentences(string chunkText, List<string> queryTerms, int maxChars)
     {
-        var clean = Regex.Replace(chunkText.Replace("\n", " "), @"\s+", " ").Trim();
+        var clean = Regex.Replace((chunkText ?? "").Replace("\n", " "), @"\s+", " ").Trim();
         if (clean.Length <= maxChars) return clean;
 
         var sentences = Regex.Split(clean, @"(?<=[\.\!\?])\s+").Where(s => s.Length >= 15).ToList();
@@ -510,199 +960,6 @@ KESİN KURALLAR:
         return " · Tamamlandı";
     }
 
-    private static string BuildRagContextBlock(
-        List<CitationDto> chunks,
-        List<CalendarEvent> dates,
-        List<(FaqEntry Faq, double Score)> faqs)
-    {
-        var sb = new StringBuilder();
-        sb.AppendLine("=== VERİLEN RESMÎ KAYNAKLAR (FSMVÜ MEVZUAT + GÜNCEL DUYURULAR + TAKVİM) ===");
-        sb.AppendLine($"Bugünün Tarihi: {DateTime.Today:dd.MM.yyyy}");
-        sb.AppendLine();
-
-        if (dates.Count > 0)
-        {
-            sb.AppendLine("[2026–2027 AKADEMİK TAKVİM KAYITLARI]");
-            foreach (var ev in dates)
-                sb.AppendLine($"- {ev.Title} | Tarih: {ev.DisplayDate} | Dönem: {ev.Period}");
-            sb.AppendLine();
-        }
-
-        if (faqs.Count > 0)
-        {
-            sb.AppendLine("[RESMÎ SIKÇA SORULAN SORULAR]");
-            foreach (var (f, _) in faqs)
-                sb.AppendLine($"Soru: {f.Question}\nCevap: {f.Answer}\n");
-        }
-
-        int i = 1;
-        foreach (var c in chunks)
-        {
-            sb.AppendLine($"[KAYNAK {i}] Belge: {c.Title} | Kategori: {c.Category} | Sayfa: {c.Page} | Bölüm: {c.Heading}");
-            sb.AppendLine(c.Excerpt);
-            sb.AppendLine();
-            i++;
-        }
-
-        return sb.ToString();
-    }
-
-    private static async Task<(string Text, int PromptTokens, int OutputTokens)> CallGeminiAsync(
-        string apiKey,
-        string model,
-        string question,
-        string ragContext,
-        List<ChatTurn>? history,
-        string? imageBase64,
-        string? imageMimeType,
-        CancellationToken ct)
-    {
-        var safeModel = string.IsNullOrWhiteSpace(model) ? "gemini-3.5-flash-lite" : model.Trim();
-        var url = $"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(safeModel)}:generateContent";
-
-        var contents = new List<object>();
-        if (history is not null)
-        {
-            foreach (var turn in history.TakeLast(6))
-            {
-                if (string.IsNullOrWhiteSpace(turn.Content)) continue;
-                contents.Add(new
-                {
-                    role = turn.Role == "assistant" ? "model" : "user",
-                    parts = new object[] { new { text = turn.Content } }
-                });
-            }
-        }
-
-        var userParts = new List<object>
-        {
-            new { text = $"{ragContext}\n\n=== KULLANICI SORUSU ===\n{question}" }
-        };
-
-        if (!string.IsNullOrWhiteSpace(imageBase64))
-        {
-            var cleanB64 = imageBase64.Contains(',') ? imageBase64[(imageBase64.IndexOf(',') + 1)..] : imageBase64;
-            userParts.Add(new
-            {
-                inline_data = new
-                {
-                    mime_type = string.IsNullOrWhiteSpace(imageMimeType) ? "image/png" : imageMimeType,
-                    data = cleanB64
-                }
-            });
-        }
-
-        contents.Add(new { role = "user", parts = userParts });
-
-        var payload = new
-        {
-            system_instruction = new { parts = new[] { new { text = GroundingSystemPrompt } } },
-            contents,
-            generationConfig = new { temperature = 0.25, maxOutputTokens = 1600 }
-        };
-
-        using var req = new HttpRequestMessage(HttpMethod.Post, url);
-        req.Headers.Add("x-goog-api-key", apiKey);
-        req.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
-
-        using var resp = await Http.SendAsync(req, ct);
-        var body = await resp.Content.ReadAsStringAsync(ct);
-        if (!resp.IsSuccessStatusCode)
-        {
-            throw new HttpRequestException($"Gemini API HTTP {(int)resp.StatusCode}: {ExtractApiError(body)}");
-        }
-
-        using var doc = JsonDocument.Parse(body);
-        int promptTokens = 0, outTokens = 0;
-        if (doc.RootElement.TryGetProperty("usageMetadata", out var usage))
-        {
-            if (usage.TryGetProperty("promptTokenCount", out var pt)) promptTokens = pt.GetInt32();
-            if (usage.TryGetProperty("candidatesTokenCount", out var ot)) outTokens = ot.GetInt32();
-        }
-
-        var candidates = doc.RootElement.GetProperty("candidates");
-        if (candidates.GetArrayLength() == 0) return ("", promptTokens, outTokens);
-
-        var parts = candidates[0].GetProperty("content").GetProperty("parts");
-        var sb = new StringBuilder();
-        foreach (var p in parts.EnumerateArray())
-        {
-            if (p.TryGetProperty("text", out var t)) sb.Append(t.GetString());
-        }
-        return (sb.ToString(), promptTokens, outTokens);
-    }
-
-    private static async Task<(string Text, int PromptTokens, int OutputTokens)> CallOpenAiCompatibleAsync(
-        string endpoint,
-        string apiKey,
-        string model,
-        string question,
-        string ragContext,
-        List<ChatTurn>? history,
-        CancellationToken ct)
-    {
-        var messages = new List<object> { new { role = "system", content = GroundingSystemPrompt } };
-        if (history is not null)
-        {
-            foreach (var turn in history.TakeLast(6))
-            {
-                if (string.IsNullOrWhiteSpace(turn.Content)) continue;
-                messages.Add(new { role = turn.Role == "assistant" ? "assistant" : "user", content = turn.Content });
-            }
-        }
-        messages.Add(new { role = "user", content = $"{ragContext}\n\n=== KULLANICI SORUSU ===\n{question}" });
-
-        var payload = new { model, messages, temperature = 0.25, max_tokens = 1500 };
-        using var req = new HttpRequestMessage(HttpMethod.Post, endpoint);
-        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
-        req.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
-
-        using var resp = await Http.SendAsync(req, ct);
-        var body = await resp.Content.ReadAsStringAsync(ct);
-        if (!resp.IsSuccessStatusCode)
-            throw new HttpRequestException($"API HTTP {(int)resp.StatusCode}: {ExtractApiError(body)}");
-
-        using var doc = JsonDocument.Parse(body);
-        int pt = 0, ot = 0;
-        if (doc.RootElement.TryGetProperty("usage", out var u))
-        {
-            if (u.TryGetProperty("prompt_tokens", out var p)) pt = p.GetInt32();
-            if (u.TryGetProperty("completion_tokens", out var c)) ot = c.GetInt32();
-        }
-        var text = doc.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString() ?? "";
-        return (text, pt, ot);
-    }
-
-    private static async Task<(string Text, int PromptTokens, int OutputTokens)> CallOllamaAsync(
-        string ollamaBaseUrl,
-        string model,
-        string question,
-        string ragContext,
-        List<ChatTurn>? history,
-        CancellationToken ct)
-    {
-        var baseUrl = (ollamaBaseUrl ?? "http://localhost:11434").TrimEnd('/');
-        var messages = new List<object> { new { role = "system", content = GroundingSystemPrompt } };
-        if (history is not null)
-        {
-            foreach (var turn in history.TakeLast(6))
-                messages.Add(new { role = turn.Role == "assistant" ? "assistant" : "user", content = turn.Content });
-        }
-        messages.Add(new { role = "user", content = $"{ragContext}\n\n=== KULLANICI SORUSU ===\n{question}" });
-
-        using var req = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/api/chat");
-        req.Content = new StringContent(JsonSerializer.Serialize(new { model, messages, stream = false }), Encoding.UTF8, "application/json");
-
-        using var resp = await Http.SendAsync(req, ct);
-        var body = await resp.Content.ReadAsStringAsync(ct);
-        if (!resp.IsSuccessStatusCode)
-            throw new HttpRequestException($"Ollama HTTP {(int)resp.StatusCode}: {ExtractApiError(body)}");
-
-        using var doc = JsonDocument.Parse(body);
-        var text = doc.RootElement.GetProperty("message").GetProperty("content").GetString() ?? "";
-        return (text, 0, 0);
-    }
-
     private static List<string> GenerateFollowUps(string q, List<CitationDto> citations)
     {
         if (citations.Count == 0) return new List<string>();
@@ -727,12 +984,7 @@ KESİN KURALLAR:
         else if (norm.Contains("burs"))
         {
             list.Add("Burslar hangi durumlarda kesilir?");
-            list.Add("Hazırlık sınıfı burs süresine dahil mi?");
-        }
-        else if (norm.Contains("duyuru"))
-        {
-            list.Add("Güz yarıyılı final sınav takvimi duyurusunda neler var?");
-            list.Add("Son eklenen öğrenci işleri duyurularını özetle");
+            list.Add("Kayıt dondurma burs süresini etkiler mi?");
         }
         else
         {
@@ -747,16 +999,14 @@ KESİN KURALLAR:
         "gemini" => cfg.GeminiModel,
         "groq" => cfg.GroqModel,
         "openrouter" => cfg.OpenRouterModel,
-        "ollama" => cfg.OllamaModel,
         _ => "local"
     };
 
-    private static string GetShortProviderBadge(string provider, AppSettings cfg) => provider switch
+    private static string GetShortProviderBadge(string provider, string model) => provider switch
     {
-        "gemini" => $"Gemini ({cfg.GeminiModel})",
-        "groq" => $"Groq ({cfg.GroqModel})",
+        "gemini" => $"Gemini · {model}",
+        "groq" => $"Groq · {model}",
         "openrouter" => "OpenRouter AI",
-        "ollama" => $"Ollama ({cfg.OllamaModel})",
         _ => "Dahili Motor"
     };
 

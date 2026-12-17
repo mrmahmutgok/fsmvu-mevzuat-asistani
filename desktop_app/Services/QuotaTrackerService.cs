@@ -14,6 +14,7 @@ public sealed class QuotaTrackerService
     {
         public string DayKeyPt { get; set; } = "";
         public int UsedToday { get; set; }
+        public Dictionary<string, int> UsedTodayByModel { get; set; } = new(StringComparer.OrdinalIgnoreCase);
         public int LastPromptTokens { get; set; }
         public int LastOutputTokens { get; set; }
         public int TotalTokensToday { get; set; }
@@ -106,6 +107,7 @@ public sealed class QuotaTrackerService
         {
             _store.DayKeyPt = todayPt;
             _store.UsedToday = 0;
+            _store.UsedTodayByModel.Clear();
             _store.TotalTokensToday = 0;
             _store.LastPromptTokens = 0;
             _store.LastOutputTokens = 0;
@@ -123,6 +125,9 @@ public sealed class QuotaTrackerService
         {
             EnsureDayRolloverLocked();
             _store.UsedToday++;
+            var key = $"{provider}:{model}".ToLowerInvariant();
+            _store.UsedTodayByModel.TryGetValue(key, out int modelCount);
+            _store.UsedTodayByModel[key] = modelCount + 1;
             _store.LastPromptTokens = promptTokens;
             _store.LastOutputTokens = outputTokens;
             _store.TotalTokensToday += (promptTokens + outputTokens);
@@ -156,10 +161,12 @@ public sealed class QuotaTrackerService
     private QuotaStatusDto BuildDtoLocked(string provider, string model)
     {
         var (rpd, rpm) = GetLimitsForModel(provider, model);
+        var key = $"{provider}:{model}".ToLowerInvariant();
+        int modelUsed = _store.UsedTodayByModel.TryGetValue(key, out int mc) ? mc : _store.UsedToday;
         return new QuotaStatusDto
         {
             DayKeyPt = _store.DayKeyPt,
-            UsedToday = _store.UsedToday,
+            UsedToday = modelUsed,
             DailyLimit = rpd,
             UsedLastMinute = _store.RecentUtcTicks.Count,
             RpmLimit = rpm,

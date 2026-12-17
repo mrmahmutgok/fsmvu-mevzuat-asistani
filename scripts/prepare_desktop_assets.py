@@ -20,7 +20,6 @@ from PIL import Image, ImageDraw
 from pypdf import PdfReader
 
 ROOT = Path(__file__).resolve().parent.parent
-PORTAL_LOGO = ROOT / "portal" / "assets" / "fsmvu-logo.png"
 INVENTORY_PATH = ROOT / "00_envanter" / "kaynak_envanteri.json"
 CALENDAR_PATH = ROOT / "data" / "akademik_takvim_2026_2027.json"
 SOURCES_ROOT = ROOT / "01_NotDefteri_Kaynaklari"
@@ -30,11 +29,51 @@ ASSETS_DIR = DESKTOP_ROOT / "Assets"
 WWWROOT_ASSETS = DESKTOP_ROOT / "wwwroot" / "assets"
 INSTALLER_DIR = DESKTOP_ROOT / "installer"
 PREBUILT_DIR = DESKTOP_ROOT / "PrebuiltData"
+SOURCE_LOGO = ASSETS_DIR / "fsmvu-logo.png" if (ASSETS_DIR / "fsmvu-logo.png").is_file() else WWWROOT_ASSETS / "fsmvu-logo.png"
 
 ARTICLE_RE = re.compile(
     r"(?:^|\n)\s*((?:MADDE|Madde|GEÇİCİ MADDE|Geçici Madde|EK MADDE|Ek Madde)\s+\d+[^\n]{0,90})",
     re.MULTILINE,
 )
+
+HIGHER_ED_WHITELIST = [
+    "2547", "yuksekogretim", "ogrenci", "onlisans", "on lisans", "lisansustu",
+    "yatay gecis", "dikey gecis", "dgs", "yks", "osym", "burs", "kayit dondurma",
+    "azami sure", "askeralma", "diploma", "mezuniyet", "cift anadal", "yandal",
+    "yaz okulu", "yaz ogretimi", "akademik takvim", "butunleme", "mazeret sinav",
+    "ders kayit", "kayit yenileme", "final sinav", "sinav takvim", "ek yerlestirme",
+    "ozel yetenek", "yabanci uyruklu", "uluslararasi ogrenci", "muafiyet", "intibak",
+    "staj", "disiplin", "tek ders", "ek sinav", "hazirlik", "erasmus", "farabi", "mevlana",
+]
+
+NOISE_BLACKLIST = [
+    "tarim urunleri", "lisansli depoculuk", "gumruk", "ithalat", "ihracat",
+    "vergi usul", "sozlesmeli bilisim personeli", "sozlesmeli personel alim",
+    "ogretim elemani alim", "ogretim uyesi alim", "personel alim ilani",
+    "sozlu sinav tarihleri", "buyukelciligi", "uruguay", "azerbaycan", "tunus",
+    "misir hukumeti", "nizami gencevi", "arapca hat sanati", "ibero-amerikan",
+    "guneyde surdurulebilir", "turk patent", "stratejik plan", "organizasyon semasi",
+    "ihale ilani", "dogrudan temin", "milli emlak", "enerji piyasasi",
+    "bankacilik duzenleme", "sermaye piyasasi", "taninmis uluslararasi yayinevi",
+    "yayinevi beyani", "akademik tesvik", "docentlik basvuru", "radyoaktif atik",
+]
+
+
+def norm_tr_ascii(s: str) -> str:
+    s = (s or "").replace("İ", "i").replace("I", "ı").lower()
+    tr_map = str.maketrans("çğıöşüâîû", "cgiosuaiu")
+    return re.sub(r"\s+", " ", s.translate(tr_map)).strip()
+
+
+def is_higher_ed_relevant(title: str, summary: str, board: str) -> bool:
+    hay = norm_tr_ascii(f"{title} {summary}")
+    if not hay:
+        return False
+    if any(bad in hay for bad in NOISE_BLACKLIST):
+        return False
+    if board == "Öğrenci İşleri":
+        return True
+    return any(good in hay for good in HIGHER_ED_WHITELIST)
 
 
 def clean_extracted_text(text: str) -> str:
@@ -54,7 +93,9 @@ def make_clean_card_summary(raw_text: str, title: str) -> str:
         # Skip markdown headers, horizontal rules, and metadata bullet lines
         if ln.startswith("#") or ln.startswith("---"):
             continue
-        if re.match(r"^[-*]\s*\*\*(?:Resmî|Kaynak|Mevzuat|İndirme|Kategori|URL)", ln, re.IGNORECASE):
+        if re.match(r"^[-*]\s*\*\*(?:Resmî|Kaynak|Mevzuat|İndirme|Senkronizasyon|Kategori|URL)", ln, re.IGNORECASE):
+            continue
+        if re.match(r"^[-*]\s*(?:Senkronizasyon|İndirme|Resmî Kaynak)\s+Tarihi\s*:", ln, re.IGNORECASE):
             continue
         # Strip inline markdown formatting
         ln = re.sub(r"\*\*([^*]+)\*\*", r"\1", ln)
@@ -91,10 +132,12 @@ def generate_icons_and_bitmaps() -> None:
     WWWROOT_ASSETS.mkdir(parents=True, exist_ok=True)
     INSTALLER_DIR.mkdir(parents=True, exist_ok=True)
 
-    shutil.copy2(PORTAL_LOGO, ASSETS_DIR / "fsmvu-logo.png")
-    shutil.copy2(PORTAL_LOGO, WWWROOT_ASSETS / "fsmvu-logo.png")
+    if SOURCE_LOGO.resolve() != (ASSETS_DIR / "fsmvu-logo.png").resolve():
+        shutil.copy2(SOURCE_LOGO, ASSETS_DIR / "fsmvu-logo.png")
+    if SOURCE_LOGO.resolve() != (WWWROOT_ASSETS / "fsmvu-logo.png").resolve():
+        shutil.copy2(SOURCE_LOGO, WWWROOT_ASSETS / "fsmvu-logo.png")
 
-    logo = Image.open(PORTAL_LOGO).convert("RGBA")
+    logo = Image.open(SOURCE_LOGO).convert("RGBA")
     ico_sizes = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
     logo.save(ASSETS_DIR / "fsmvu.ico", format="ICO", sizes=ico_sizes)
 
@@ -128,12 +171,19 @@ def generate_icons_and_bitmaps() -> None:
     print("[OK] Generated icons and installer graphics")
 
 
-def chunk_text(text: str, page_num: int, max_chars: int = 900, overlap: int = 160) -> list[dict[str, Any]]:
+def chunk_text(text: str, page_num: int, max_chars: int = 1050, overlap: int = 120) -> list[dict[str, Any]]:
+    """Article-aware hierarchical chunker: flushes buffer cleanly on MADDE / section boundaries
+    so articles are never merged with mislabeled headings."""
     chunks: list[dict[str, Any]] = []
     if not text:
         return chunks
 
-    paragraphs = [p.strip() for p in re.split(r"\n{2,}", text) if p.strip()]
+    # Split at article headings first so each MADDE begins a fresh block
+    article_split = re.compile(
+        r"(?=(?:^|\n)\s*(?:MADDE|Madde|GEÇİCİ MADDE|Geçici Madde|EK MADDE|Ek Madde)\s+\d+)",
+        re.MULTILINE,
+    )
+    raw_sections = [s.strip() for s in article_split.split(text) if s.strip()]
     buf, current_heading = "", ""
 
     def flush(content: str, heading: str) -> None:
@@ -141,28 +191,36 @@ def chunk_text(text: str, page_num: int, max_chars: int = 900, overlap: int = 16
         if len(cleaned) >= 40:
             chunks.append({"page": page_num, "heading": heading[:120], "text": cleaned})
 
-    for para in paragraphs:
-        m = ARTICLE_RE.search(para)
-        if m:
-            current_heading = m.group(1).strip()
-        elif para.startswith("#"):
-            current_heading = para.lstrip("#").strip()[:120]
+    for section in raw_sections:
+        paragraphs = [p.strip() for p in re.split(r"\n{2,}", section) if p.strip()]
+        for para in paragraphs:
+            m = ARTICLE_RE.search(para)
+            is_new_article = bool(m)
+            is_new_md_heading = para.startswith("#")
 
-        if len(buf) + len(para) + 2 <= max_chars:
-            buf = f"{buf}\n\n{para}" if buf else para
-        else:
-            if buf:
-                flush(buf, current_heading)
-                tail = buf[-overlap:] if len(buf) > overlap else buf
-                buf = f"{tail}\n\n{para}"
+            if is_new_article or is_new_md_heading:
+                if buf:
+                    flush(buf, current_heading)
+                    buf = ""
+                current_heading = (
+                    m.group(1).strip() if m else para.lstrip("#").strip()[:120]
+                )
+
+            if len(buf) + len(para) + 2 <= max_chars:
+                buf = f"{buf}\n\n{para}" if buf else para
             else:
-                buf = para
-            while len(buf) > max_chars + 200:
-                cut = buf.rfind(" ", 0, max_chars)
-                if cut < max_chars // 2:
-                    cut = max_chars
-                flush(buf[:cut], current_heading)
-                buf = buf[max(0, cut - overlap) :].strip()
+                if buf:
+                    flush(buf, current_heading)
+                    tail = buf[-overlap:].lstrip() if len(buf) > overlap else buf
+                    buf = f"{tail}\n\n{para}"
+                else:
+                    buf = para
+                while len(buf) > max_chars + 180:
+                    cut = buf.rfind(" ", 0, max_chars)
+                    if cut < max_chars // 2:
+                        cut = max_chars
+                    flush(buf[:cut], current_heading)
+                    buf = buf[max(0, cut - overlap) :].strip()
 
     if buf:
         flush(buf, current_heading)
@@ -345,7 +403,11 @@ def sanitize_announcement_html(raw_html: str, base_url: str) -> str:
 
     def _rewrite_img(m: re.Match[str]) -> str:
         src_raw = html_lib.unescape(m.group(2)).strip()
+        if src_raw.lower().startswith("data:"):
+            return ""
         abs_src = urllib.parse.urljoin(base_url, src_raw)
+        if not abs_src.lower().startswith(("http://", "https://")):
+            return ""
         return f'<img src="{html_lib.escape(abs_src, quote=True)}" referrerpolicy="no-referrer" loading="lazy" />'
 
     s = re.sub(r'<img\b[^>]*?src\s*=\s*(["\'])([^"\']+)\1[^>]*/?>', _rewrite_img, s, flags=re.I | re.S)
@@ -457,6 +519,8 @@ def seed_live_announcements() -> None:
                 body_text += "\n\nEkli Resmî PDF Belgeleri:\n- " + "\n- ".join(names)
 
             summary = build_clean_ann_summary(body_html, title)
+            if not is_higher_ed_relevant(title, summary, board):
+                continue
             if not sanitized_html:
                 sanitized_html = f"<p>{html_lib.escape(body_text).replace(chr(10), '<br/>')}</p>"
 
@@ -493,6 +557,8 @@ def seed_live_announcements() -> None:
             full_u = urllib.parse.urljoin(yok_url, html_lib.unescape(href).strip()).split("?")[0]
             t = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html_lib.unescape(inner))).strip()
             if len(t) < 10 or full_u in yok_seen:
+                continue
+            if not is_higher_ed_relevant(t, "", "YÖK"):
                 continue
             yok_seen.add(full_u)
             ann_id = "yok_" + hashlib.sha256(full_u.encode("utf-8")).hexdigest()[:10]

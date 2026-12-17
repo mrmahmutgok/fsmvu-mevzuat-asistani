@@ -4,8 +4,6 @@
 - **İndirme Tarihi:** 2026-12-11
 - **Kategori:** 04_Akademik_Takvim_2026_2027
 
-> **Önemli Doğrulama Notu:** 2026–2027 Güz Yarıyılı sonunda azami süresi dolan öğrenciler için 2. Ek Sınav tarihleri bazı yayın/kopyalarda sehven '22–26 Şubat 2026' olarak geçebilmektedir; doğru tarih **22–26 Şubat 2027**'dir.
-
 ---
 
 FSMVÜ | 2026-2027 Akademik Takvim

@@ -994,21 +994,6 @@
       "status": "OK"
     },
     {
-      "id": "ust_yok_tyyc_diploma",
-      "category": "07_YOK_ve_Ust_Mevzuat",
-      "category_label": "YÖK Üst Mevzuatı",
-      "type": "pdf",
-      "title": "Yükseköğretim Kurumlarında Verilen Diplomalar, Diploma Eki ve Diğer Belgelerin Düzenlenmesine İlişkin Yönetmelik",
-      "file": "01_NotDefteri_Kaynaklari/07_YOK_ve_Ust_Mevzuat/YOK_08_Diplomalar_Diploma_Eki_ve_Diger_Belgeler_Yonetmeligi.pdf",
-      "ready_file": "YOK_08_Diplomalar_Diploma_Eki_ve_Diger_Belgeler_Yonetmeligi.pdf",
-      "source_url": "https://www.mevzuat.gov.tr/mevzuat?MevzuatNo=39619&MevzuatTur=7&MevzuatTertip=5",
-      "size_bytes": 88237,
-      "pages": 8,
-      "searchable": true,
-      "text_chars": 52918,
-      "status": "OK"
-    },
-    {
       "id": "ust_yok_vakif_yon",
       "category": "07_YOK_ve_Ust_Mevzuat",
       "category_label": "YÖK Üst Mevzuatı",
@@ -1083,5 +1068,6 @@
       "text_chars": 8617,
       "status": "OK"
     }
-  ]
+  ],
+  "total_documents": 67
 }

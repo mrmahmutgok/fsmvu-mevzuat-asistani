@@ -11,16 +11,25 @@ public sealed class DocumentParserService
 {
     private static readonly Regex ArticleRegex = new(
         @"(?:^|\n)\s*((?:MADDE|Madde|GEÇİCİ MADDE|Geçici Madde|EK MADDE|Ek Madde)\s+\d+[^\n]{0,90})",
-        RegexOptions.Compiled | RegexOptions.Multiline
-    );
+        RegexOptions.Compiled | RegexOptions.Multiline);
 
     private static readonly Regex MultiSpaceRegex = new(@"[ \t]+", RegexOptions.Compiled);
     private static readonly Regex MultiNewlineRegex = new(@"\n{3,}", RegexOptions.Compiled);
+    private static readonly Regex PdfHeaderNoiseRegex = new(
+        @"(?im)^(?:Sayfa\s+\d+\s*/\s*\d+|\d+\s*/\s*\d+\s*$|T\.C\.\s*$|FATİH SULTAN MEHMET VAKIF ÜNİVERSİTESİ\s*$|Senato Karar[^\n]*$|Mütevelli Heyet[^\n]*$)",
+        RegexOptions.Compiled);
 
     public static readonly HashSet<string> SupportedExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         ".pdf", ".docx", ".md", ".txt"
     };
+
+    private readonly LocalOcrService? _ocrService;
+
+    public DocumentParserService(LocalOcrService? ocrService = null)
+    {
+        _ocrService = ocrService;
+    }
 
     public (DocumentEntry Document, List<TextChunk> Chunks, string? Warning) ParseFile(
         string filePath,
@@ -33,15 +42,11 @@ public sealed class DocumentParserService
     {
         var info = new FileInfo(filePath);
         if (!info.Exists)
-        {
             throw new FileNotFoundException("Dosya bulunamadı.", filePath);
-        }
 
         var ext = info.Extension.ToLowerInvariant();
         if (!SupportedExtensions.Contains(ext))
-        {
             throw new NotSupportedException($"Desteklenmeyen dosya türü: {ext}. Desteklenenler: PDF, DOCX, MD, TXT.");
-        }
 
         var title = string.IsNullOrWhiteSpace(customTitle)
             ? FormatTitleFromFilename(Path.GetFileNameWithoutExtension(info.Name))
@@ -58,28 +63,40 @@ public sealed class DocumentParserService
             using var pdf = PdfDocument.Open(filePath);
             pageCount = pdf.NumberOfPages;
             int extractedPages = 0;
+            int ocrPages = 0;
 
             for (int p = 1; p <= pdf.NumberOfPages; p++)
             {
                 var page = pdf.GetPage(p);
                 var raw = CleanText(page.Text ?? "");
+
+                // Offline Windows.Media.Ocr fallback for scanned image-only PDF pages (up to first 12 pages)
+                if (string.IsNullOrWhiteSpace(raw) && _ocrService != null && p <= 12)
+                {
+                    var ocrText = TryOcrScannedPdfPage(page);
+                    if (!string.IsNullOrWhiteSpace(ocrText))
+                    {
+                        raw = CleanText(ocrText);
+                        ocrPages++;
+                    }
+                }
+
                 if (!string.IsNullOrWhiteSpace(raw))
                 {
                     extractedPages++;
-                    if (sbSummary.Length < 450)
-                    {
+                    if (sbSummary.Length < 480)
                         sbSummary.Append(raw).Append(' ');
-                    }
-                    chunks.AddRange(ChunkText(raw, p, docId, title, category, "PDF", relativePath, sourceUrl, isUserAdded));
+                    chunks.AddRange(ChunkByArticleBoundary(raw, p, docId, title, category, "PDF", relativePath, sourceUrl, isUserAdded));
                 }
             }
 
-            summary = sbSummary.ToString().Trim();
-            if (summary.Length > 420) summary = summary[..420].Trim() + "...";
+            summary = BuildCleanDocumentSummary(sbSummary.ToString());
+            if (ocrPages > 0)
+                warning = $"'{info.Name}' belgesinde {ocrPages} taranmış sayfa Windows Yerel OCR (çevrimdışı) ile metne dönüştürüldü.";
 
             if (extractedPages == 0 || chunks.Count == 0)
             {
-                warning = $"'{info.Name}' dosyasında aranabilir metin bulunamadı (taranmış görsel PDF olabilir). Kütüphaneye eklendi ancak metin araması sınırlı olacaktır.";
+                warning = $"'{info.Name}' dosyasında aranabilir metin bulunamadı (taranmış görsel PDF olabilir).";
                 chunks.Add(new TextChunk
                 {
                     Id = $"{docId}_c0001",
@@ -99,22 +116,19 @@ public sealed class DocumentParserService
         else if (ext == ".docx")
         {
             var raw = CleanText(ExtractDocxText(filePath));
-            chunks.AddRange(ChunkText(raw, 1, docId, title, category, "DOCX", relativePath, sourceUrl, isUserAdded));
-            summary = raw.Length > 420 ? raw[..420].Trim() + "..." : raw;
+            chunks.AddRange(ChunkByArticleBoundary(raw, 1, docId, title, category, "DOCX", relativePath, sourceUrl, isUserAdded));
+            summary = BuildCleanDocumentSummary(raw);
         }
         else
         {
             var raw = CleanText(File.ReadAllText(filePath, Encoding.UTF8));
             var fType = ext.TrimStart('.').ToUpperInvariant();
-            chunks.AddRange(ChunkText(raw, 1, docId, title, category, fType, relativePath, sourceUrl, isUserAdded));
-            summary = raw.Length > 420 ? raw[..420].Trim() + "..." : raw;
+            chunks.AddRange(ChunkByArticleBoundary(raw, 1, docId, title, category, fType, relativePath, sourceUrl, isUserAdded));
+            summary = BuildCleanDocumentSummary(raw);
         }
 
-        // Re-index chunk IDs sequentially
         for (int i = 0; i < chunks.Count; i++)
-        {
             chunks[i].Id = $"{docId}_c{(i + 1):D4}";
-        }
 
         var doc = new DocumentEntry
         {
@@ -134,6 +148,162 @@ public sealed class DocumentParserService
         };
 
         return (doc, chunks, warning);
+    }
+
+    private string TryOcrScannedPdfPage(UglyToad.PdfPig.Content.Page page)
+    {
+        if (_ocrService == null) return "";
+        try
+        {
+            var sb = new StringBuilder();
+            foreach (var img in page.GetImages().Take(3))
+            {
+                byte[]? imgBytes = null;
+                string ext = ".png";
+                if (img.TryGetPng(out var pngBytes) && pngBytes is { Length: > 100 })
+                {
+                    imgBytes = pngBytes;
+                    ext = ".png";
+                }
+                else if (img.RawBytes.Length > 100)
+                {
+                    imgBytes = img.RawBytes.ToArray();
+                    ext = ".jpg";
+                }
+
+                if (imgBytes == null) continue;
+                var txt = _ocrService.ExtractRawTextFromImageBytesAsync(imgBytes, ext).GetAwaiter().GetResult();
+                if (!string.IsNullOrWhiteSpace(txt))
+                    sb.AppendLine(txt);
+            }
+            return sb.ToString().Trim();
+        }
+        catch
+        {
+            return "";
+        }
+    }
+
+    /// <summary>
+    /// Extracts clean plain text from an email attachment (PDF, DOCX, TXT/MD) or schema-only summary from XLSX
+    /// (preventing bulk student spreadsheet data from leaking to cloud LLM APIs!).
+    /// </summary>
+    public static (string Text, bool BlockedBulkSpreadsheet, string? Notice) ExtractSafeAttachmentPreview(string filePath)
+    {
+        var ext = Path.GetExtension(filePath).ToLowerInvariant();
+        if (ext == ".xlsx")
+        {
+            return ExtractSafeXlsxSchemaSummary(filePath);
+        }
+        if (ext == ".docx")
+        {
+            return (CleanText(ExtractDocxText(filePath)), false, null);
+        }
+        if (ext == ".pdf")
+        {
+            var sb = new StringBuilder();
+            using var pdf = PdfDocument.Open(filePath);
+            for (int p = 1; p <= Math.Min(pdf.NumberOfPages, 6); p++)
+            {
+                var t = CleanText(pdf.GetPage(p).Text ?? "");
+                if (!string.IsNullOrWhiteSpace(t))
+                    sb.AppendLine(t);
+            }
+            return (sb.ToString().Trim(), false, null);
+        }
+        if (ext is ".txt" or ".md" or ".csv")
+        {
+            var lines = File.ReadAllLines(filePath, Encoding.UTF8);
+            if (ext == ".csv" && lines.Length > 15)
+            {
+                return ($"CSV Dosyası ({lines.Length} satır) — KVKK koruması gereği yalnızca sütun başlıkları aktarıldı:\n{lines.FirstOrDefault()}",
+                    true,
+                    "Toplu öğrenci listesi içeren CSV tablosunun ham satırları bulut API'ye gönderilmedi (yalnızca başlık şeması okundu).");
+            }
+            return (CleanText(string.Join("\n", lines.Take(200))), false, null);
+        }
+        return ("", false, null);
+    }
+
+    /// <summary>
+    /// Inspects an Excel (.xlsx) workbook locally. If it contains >15 rows or >=3 student-ID-like numbers,
+    /// blocks bulk row extraction and returns ONLY sheet names + column headers (KVKK protection).
+    /// </summary>
+    private static (string Text, bool BlockedBulkSpreadsheet, string? Notice) ExtractSafeXlsxSchemaSummary(string xlsxPath)
+    {
+        try
+        {
+            using var archive = ZipFile.OpenRead(xlsxPath);
+            var sharedStrings = new List<string>();
+            var ssEntry = archive.GetEntry("xl/sharedStrings.xml");
+            if (ssEntry != null)
+            {
+                using var ssStream = ssEntry.Open();
+                var ssDoc = XDocument.Load(ssStream);
+                foreach (var si in ssDoc.Descendants().Where(e => e.Name.LocalName == "si"))
+                    sharedStrings.Add(string.Concat(si.Descendants().Where(e => e.Name.LocalName == "t").Select(t => t.Value)));
+            }
+
+            var sheetEntries = archive.Entries
+                .Where(e => e.FullName.StartsWith("xl/worksheets/sheet", StringComparison.OrdinalIgnoreCase) && e.FullName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
+                .OrderBy(e => e.FullName)
+                .ToList();
+
+            var sb = new StringBuilder();
+            bool blocked = false;
+
+            foreach (var se in sheetEntries.Take(4))
+            {
+                using var sStream = se.Open();
+                var sDoc = XDocument.Load(sStream);
+                var rows = sDoc.Descendants().Where(e => e.Name.LocalName == "row").ToList();
+                int studentIdCount = 0;
+
+                var extractedRows = new List<string>();
+                foreach (var r in rows.Take(60))
+                {
+                    var cells = new List<string>();
+                    foreach (var c in r.Elements().Where(e => e.Name.LocalName == "c"))
+                    {
+                        var tAttr = c.Attribute("t")?.Value;
+                        var vVal = c.Elements().FirstOrDefault(e => e.Name.LocalName == "v")?.Value ?? "";
+                        string cellText = vVal;
+                        if (tAttr == "s" && int.TryParse(vVal, out int sIdx) && sIdx >= 0 && sIdx < sharedStrings.Count)
+                            cellText = sharedStrings[sIdx];
+                        if (Regex.IsMatch(cellText, @"^(?:1[5-9]|2[0-9])\d{7,8}$") || KvkkMaskingService.IsValidTckn(cellText))
+                            studentIdCount++;
+                        if (!string.IsNullOrWhiteSpace(cellText))
+                            cells.Add(cellText.Trim());
+                    }
+                    if (cells.Count > 0)
+                        extractedRows.Add(string.Join(" | ", cells));
+                }
+
+                if (rows.Count > 15 || studentIdCount >= 3)
+                {
+                    blocked = true;
+                    var header = extractedRows.FirstOrDefault() ?? "(Başlık bulunamadı)";
+                    sb.AppendLine($"[Excel Sayfası: {Path.GetFileNameWithoutExtension(se.Name)} · Toplam {rows.Count} satır]");
+                    sb.AppendLine($"Sütun Başlıkları: {header}");
+                    sb.AppendLine("(KVKK koruması: Toplu liste satırları yerel bilgisayarda tutuldu, buluta gönderilmedi.)");
+                }
+                else
+                {
+                    sb.AppendLine($"[Excel Sayfası: {Path.GetFileNameWithoutExtension(se.Name)}]");
+                    foreach (var line in extractedRows.Take(15))
+                        sb.AppendLine(line);
+                }
+            }
+
+            string? notice = blocked
+                ? "Excel ekinde toplu öğrenci/kayıt tablosu tespit edildi. KVKK koruması gereği yalnızca sütun başlıkları ve satır sayısı analiz edildi; ham tablo satırları buluta gönderilmedi."
+                : null;
+            return (sb.ToString().Trim(), blocked, notice);
+        }
+        catch (Exception ex)
+        {
+            return ($"Excel eki okunamadı: {ex.Message}", false, null);
+        }
     }
 
     private static string ExtractDocxText(string docxPath)
@@ -159,7 +329,11 @@ public sealed class DocumentParserService
         return sb.ToString();
     }
 
-    private static List<TextChunk> ChunkText(
+    /// <summary>
+    /// Article-boundary legal chunker: splits strictly on MADDE / GEÇİCİ MADDE / EK MADDE boundaries first
+    /// so legal clauses remain intact and concise (~850 chars) instead of bleeding across articles.
+    /// </summary>
+    private static List<TextChunk> ChunkByArticleBoundary(
         string text,
         int page,
         string docId,
@@ -169,8 +343,8 @@ public sealed class DocumentParserService
         string relativePath,
         string sourceUrl,
         bool isUserAdded,
-        int maxChars = 900,
-        int overlap = 160)
+        int maxChars = 850,
+        int overlap = 120)
     {
         var results = new List<TextChunk>();
         if (string.IsNullOrWhiteSpace(text)) return results;
@@ -205,10 +379,21 @@ public sealed class DocumentParserService
             var m = ArticleRegex.Match(para);
             if (m.Success)
             {
+                // Always flush previous article cleanly before starting a new MADDE
+                if (!string.IsNullOrEmpty(buf))
+                {
+                    Flush(buf, heading);
+                    buf = "";
+                }
                 heading = m.Groups[1].Value.Trim();
             }
             else if (para.StartsWith('#'))
             {
+                if (!string.IsNullOrEmpty(buf))
+                {
+                    Flush(buf, heading);
+                    buf = "";
+                }
                 heading = para.TrimStart('#').Trim();
             }
 
@@ -229,7 +414,7 @@ public sealed class DocumentParserService
                     buf = para;
                 }
 
-                while (buf.Length > maxChars + 200)
+                while (buf.Length > maxChars + 180)
                 {
                     int cut = buf.LastIndexOf(' ', Math.Min(maxChars, buf.Length - 1));
                     if (cut < maxChars / 2) cut = maxChars;
@@ -240,11 +425,23 @@ public sealed class DocumentParserService
         }
 
         if (!string.IsNullOrEmpty(buf))
-        {
             Flush(buf, heading);
-        }
 
         return results;
+    }
+
+    public static string BuildCleanDocumentSummary(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return "";
+        var cleaned = PdfHeaderNoiseRegex.Replace(raw, " ");
+        cleaned = Regex.Replace(cleaned, @"(?m)^#+\s*.*$", " ");
+        cleaned = Regex.Replace(cleaned, @"https?://\S+", " ");
+        cleaned = Regex.Replace(cleaned, @"\*\*|__", "");
+        cleaned = MultiSpaceRegex.Replace(cleaned, " ").Trim();
+        var maddeIdx = cleaned.IndexOf("MADDE 1", StringComparison.OrdinalIgnoreCase);
+        if (maddeIdx > 0 && maddeIdx < 320)
+            cleaned = cleaned[maddeIdx..];
+        return cleaned.Length > 340 ? cleaned[..340].Trim() + "..." : cleaned;
     }
 
     public static string CleanText(string text)

@@ -9,13 +9,12 @@ using FsmvuMevzuatAsistani.Models;
 namespace FsmvuMevzuatAsistani.Services;
 
 /// <summary>
-/// Automatically crawls and indexes official live announcements & legislation notices from 4 live feeds:
-/// 1) ogrenci.fsm.edu.tr (Ogrenci Isleri)
-/// 2) www.fsm.edu.tr (FSMVU Genel)
-/// 3) www.yok.gov.tr/tr/announcements (YOK Duyurulari)
-/// 4) www.resmigazete.gov.tr (Higher-education & university regulations in daily Official Gazette)
-/// Preserves clean sanitized HTML (including responsive exam schedule tables & clickable PDF links)
-/// alongside clean structured plain text for BM25/AI retrieval.
+/// Crawls and filters official live announcements & legislation notices from:
+/// 1) ogrenci.fsm.edu.tr (Öğrenci İşleri)
+/// 2) www.fsm.edu.tr (FSMVÜ Genel — Student Affairs relevant only)
+/// 3) www.yok.gov.tr/tr/announcements (YÖK — Student Affairs whitelist only)
+/// 4) www.resmigazete.gov.tr (Resmî Gazete — Higher-Education whitelist only)
+/// Also imports 7/24 Apps Script Shared Drive guncel_duyurular.json cleanly.
 /// </summary>
 public sealed class AnnouncementSyncService
 {
@@ -31,50 +30,51 @@ public sealed class AnnouncementSyncService
 
     private static readonly Regex DuyuruLinkRegex = new(
         @"<a[^>]+href=[""']([^""']*\/duyuru\/[^""']+)[""'][^>]*>(.*?)</a>",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.Singleline
-    );
+        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.Singleline);
 
     private static readonly Regex YokAnnLinkRegex = new(
         @"<a[^>]+href=[""']([^""']*\/tr\/announcements\/[^""'?#]+)[""'][^>]*>(.*?)</a>",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.Singleline
-    );
+        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.Singleline);
 
     private static readonly Regex ResmiGazeteLinkRegex = new(
         @"<a[^>]+href=[""'](https?:\/\/www\.resmigazete\.gov\.tr\/eskiler\/[^""']+)[""'][^>]*>(.*?)</a>",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.Singleline
-    );
+        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.Singleline);
 
-    private static readonly string[] HigherEdKeywords =
+    // Strict Student Affairs / Higher-Education Whitelist (no bare "lisans" or generic "fsmvu")
+    private static readonly string[] HigherEdWhitelist =
     {
-        "yuksekogretim", "universite", "fatih sultan mehmet", "ogrenci", "lisans",
-        "onlisans", "lisansustu", "enstitu", "yok", "osym", "burs", "yurt",
-        "denklik", "yatay gecis", "egitim ogretim", "akademik", "diploma", "staj", "askeralma"
+        "2547", "yuksekogretim",
+        "ogrenci", "onlisans", "on lisans", "lisansustu", "lisans egitim", "lisans program",
+        "yatay gecis", "dikey gecis", "dgs", "yks", "osym", "burs", "kayit dondurma",
+        "azami sure", "askeralma", "diploma", "mezuniyet", "cift anadal", "yandal",
+        "yaz okulu", "yaz ogretimi", "akademik takvim", "butunleme", "mazeret sinav",
+        "final sinav", "vize sinav", "vakif yuksekogretim", "uluslararasi ogrenci",
+        "muafiyet", "intibak", "staj yonergesi", "disiplin yonetmeligi", "ders kayit",
+        "denklik", "erasmus", "farabi", "mevlana", "hazirlik sinifi", "ek yerlestirme",
+        "ozel yetenek", "tek ders", "ek sinav"
     };
 
-    private static readonly Regex SlugDateRegex = new(
-        @"(20\d{2}-\d{2}-\d{2})",
-        RegexOptions.Compiled
-    );
+    // Strict Noise Blacklist (blocks agriculture, customs, IT/faculty hiring, publisher, diplomacy, patents, strategic plans)
+    private static readonly string[] NoiseBlacklist =
+    {
+        "tarim urunleri", "lisansli depoculuk", "gumruk", "ithalat", "ihracat",
+        "vergi usul", "sozlesmeli bilisim personeli", "sozlesmeli personel alim",
+        "ogretim elemani alim", "ogretim elemani ilani", "ogretim uyesi alim",
+        "personel alim ilani", "sozlu sinav tarihleri", "buyukelciligi",
+        "uruguay", "azerbaycan", "tunus", "misir hukumeti", "nizami gencevi",
+        "arapca hat sanati", "ibero-amerikan", "guneyde surdurulebilir",
+        "turk patent", "stratejik plan", "organizasyon semasi", "ihale ilani",
+        "dogrudan temin", "milli emlak", "enerji piyasasi", "bankacilik duzenleme",
+        "sermaye piyasasi", "idari para cezalarina iliskin teblig",
+        "taninmis uluslararasi yayinevi", "yayinevi beyani", "akademik tesvik",
+        "docentlik basvuru", "radyoaktif atik"
+    };
 
-    private static readonly Regex TitleDivRegex = new(
-        @"<div[^>]+class=[""'][^""']*fsm-page-news-title[^""']*[""'][^>]*>(.*?)</div>",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.Singleline
-    );
-
-    private static readonly Regex DateDivRegex = new(
-        @"<div[^>]+class=[""'][^""']*fsm-page-news-date[^""']*[""'][^>]*>(.*?)</div>",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.Singleline
-    );
-
-    private static readonly Regex CatDivRegex = new(
-        @"<div[^>]+class=[""'][^""']*fsm-page-news-category[^""']*[""'][^>]*>(.*?)</div>",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.Singleline
-    );
-
-    private static readonly Regex PdfHrefRegex = new(
-        @"href=[""']([^""']+\.pdf[^""']*)[""']",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase
-    );
+    private static readonly Regex SlugDateRegex = new(@"(20\d{2}-\d{2}-\d{2})", RegexOptions.Compiled);
+    private static readonly Regex TitleDivRegex = new(@"<div[^>]+class=[""'][^""']*fsm-page-news-title[^""']*[""'][^>]*>(.*?)</div>", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.Singleline);
+    private static readonly Regex DateDivRegex = new(@"<div[^>]+class=[""'][^""']*fsm-page-news-date[^""']*[""'][^>]*>(.*?)</div>", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.Singleline);
+    private static readonly Regex CatDivRegex = new(@"<div[^>]+class=[""'][^""']*fsm-page-news-category[^""']*[""'][^>]*>(.*?)</div>", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.Singleline);
+    private static readonly Regex PdfHrefRegex = new(@"href=[""']([^""']+\.pdf[^""']*)[""']", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     private readonly string _cachePath;
     private readonly string _prebuiltPath;
@@ -89,6 +89,30 @@ public sealed class AnnouncementSyncService
         LoadFromDisk();
     }
 
+    public static bool IsHigherEdRelevant(string title, string summary, string sourceBoard)
+    {
+        var hay = KnowledgeBaseService.NormalizeTr($"{title} {summary}");
+        if (string.IsNullOrWhiteSpace(hay)) return false;
+
+        foreach (var bad in NoiseBlacklist)
+        {
+            if (hay.Contains(bad, StringComparison.Ordinal))
+                return false;
+        }
+
+        // FSMVÜ Öğrenci İşleri board is always relevant unless explicitly blacklisted
+        if (string.Equals(sourceBoard, "Öğrenci İşleri", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        // FSMVÜ Genel, YÖK, Resmî Gazete MUST match Student Affairs / Higher-Education whitelist
+        foreach (var good in HigherEdWhitelist)
+        {
+            if (hay.Contains(good, StringComparison.Ordinal))
+                return true;
+        }
+        return false;
+    }
+
     private void LoadFromDisk()
     {
         lock (_lock)
@@ -99,11 +123,9 @@ public sealed class AnnouncementSyncService
                 try
                 {
                     var cached = JsonSerializer.Deserialize<AnnouncementCache>(File.ReadAllText(_cachePath, Encoding.UTF8), opts);
-                    // Auto-upgrade legacy plain-text cache (missing HtmlContent or containing nav clutter)
-                    if (cached is not null && cached.Items.Count > 0 &&
-                        cached.Items.All(x => !string.IsNullOrWhiteSpace(x.HtmlContent)) &&
-                        !cached.Items.Any(x => (x.Content ?? "").Contains("Bir Önceki Duyuruyu Oku", StringComparison.OrdinalIgnoreCase)))
+                    if (cached is not null && cached.Items.Count > 0)
                     {
+                        cached.Items = FilterAndSortItems(cached.Items);
                         Cache = cached;
                         return;
                     }
@@ -115,11 +137,76 @@ public sealed class AnnouncementSyncService
             {
                 try
                 {
-                    Cache = JsonSerializer.Deserialize<AnnouncementCache>(File.ReadAllText(_prebuiltPath, Encoding.UTF8), opts)
+                    var seed = JsonSerializer.Deserialize<AnnouncementCache>(File.ReadAllText(_prebuiltPath, Encoding.UTF8), opts)
                         ?? new AnnouncementCache();
+                    seed.Items = FilterAndSortItems(seed.Items);
+                    Cache = seed;
                 }
                 catch { }
             }
+        }
+    }
+
+    /// <summary>
+    /// Merges announcements produced by the 7/24 Google Apps Script Shared Drive bot (guncel_duyurular.json),
+    /// preserving rich local HTML tables & PDF attachments instead of overwriting them, and sanitizing all imported HTML.
+    /// </summary>
+    public int ImportFromSharedDriveJson(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return 0;
+        try
+        {
+            var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+            var incoming = JsonSerializer.Deserialize<AnnouncementCache>(json, opts);
+            if (incoming?.Items == null || incoming.Items.Count == 0) return 0;
+
+            lock (_lock)
+            {
+                var existingByUrl = Cache.Items
+                    .Where(x => !string.IsNullOrWhiteSpace(x.Url))
+                    .GroupBy(x => x.Url.TrimEnd('/').ToLowerInvariant())
+                    .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+                var merged = new List<AnnouncementItem>();
+                foreach (var item in incoming.Items)
+                {
+                    if (item == null || !IsHigherEdRelevant(item.Title, item.Summary, item.SourceBoard))
+                        continue;
+
+                    var baseUri = Uri.TryCreate(item.Url, UriKind.Absolute, out var u) ? u : new Uri("https://ogrenci.fsm.edu.tr/");
+                    var urlKey = (item.Url ?? "").TrimEnd('/').ToLowerInvariant();
+
+                    if (!string.IsNullOrWhiteSpace(item.HtmlContent))
+                        item.HtmlContent = SanitizeAnnouncementHtml(item.HtmlContent, baseUri);
+
+                    if (existingByUrl.TryGetValue(urlKey, out var existing))
+                    {
+                        // Keep richer desktop HTML tables and PDF links if Shared Drive item is lighter
+                        if ((existing.HtmlContent?.Length ?? 0) > (item.HtmlContent?.Length ?? 0))
+                            item.HtmlContent = SanitizeAnnouncementHtml(existing.HtmlContent!, baseUri);
+                        if ((existing.AttachmentPdfUrls?.Count ?? 0) > (item.AttachmentPdfUrls?.Count ?? 0))
+                            item.AttachmentPdfUrls = existing.AttachmentPdfUrls!;
+                        if ((existing.Content?.Length ?? 0) > (item.Content?.Length ?? 0))
+                            item.Content = existing.Content!;
+                    }
+                    merged.Add(item);
+                }
+
+                // Retain existing desktop items not present in Shared Drive batch
+                merged.AddRange(Cache.Items);
+                var clean = FilterAndSortItems(merged);
+                Cache = new AnnouncementCache
+                {
+                    LastSyncAt = DateTime.Now.ToString("dd.MM.yyyy HH:mm") + " (Ortak Drive)",
+                    Items = clean
+                };
+                SaveToDiskLocked();
+                return clean.Count;
+            }
+        }
+        catch
+        {
+            return 0;
         }
     }
 
@@ -147,15 +234,17 @@ public sealed class AnnouncementSyncService
             {
                 foreach (var item in Cache.Items)
                 {
-                    if (!string.IsNullOrWhiteSpace(item.Url) && !string.IsNullOrWhiteSpace(item.HtmlContent))
+                    if (!string.IsNullOrWhiteSpace(item.Url) && !string.IsNullOrWhiteSpace(item.HtmlContent) &&
+                        IsHigherEdRelevant(item.Title, item.Summary, item.SourceBoard))
+                    {
                         existingByUrl[item.Url] = item;
+                    }
                 }
             }
 
             var discoveredFsm = new List<(string Url, string FallbackTitle, string Board)>();
             var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            // 1 & 2. Crawl FSMVU Ogrenci Isleri first (priority), then FSMVU General
             await DiscoverFsmLinksAsync("https://ogrenci.fsm.edu.tr/", "Öğrenci İşleri", maxOgrenci, seenPaths, discoveredFsm, ct);
             await DiscoverFsmLinksAsync("https://www.fsm.edu.tr/", "FSMVÜ Genel", maxGenel, seenPaths, discoveredFsm, ct);
 
@@ -165,24 +254,24 @@ public sealed class AnnouncementSyncService
             foreach (var (url, fallbackTitle, board) in discoveredFsm)
             {
                 ct.ThrowIfCancellationRequested();
+                if (!IsHigherEdRelevant(fallbackTitle, "", board)) continue;
 
                 if (existingByUrl.TryGetValue(url, out var cached) &&
                     !string.IsNullOrWhiteSpace(cached.HtmlContent) &&
-                    !(cached.Content ?? "").Contains("Bir Önceki Duyuruyu Oku", StringComparison.OrdinalIgnoreCase))
+                    !(cached.Summary ?? "").StartsWith("niversitemiz", StringComparison.Ordinal))
                 {
                     freshItems.Add(cached);
                     continue;
                 }
 
                 var detail = await FetchFsmDetailAsync(url, fallbackTitle, board, ct);
-                if (detail is not null)
+                if (detail is not null && IsHigherEdRelevant(detail.Title, detail.Summary, detail.SourceBoard))
                 {
                     freshItems.Add(detail);
                     updated++;
                 }
             }
 
-            // 3. Live YOK Announcements (https://www.yok.gov.tr/tr/announcements)
             var yokItems = await FetchYokAnnouncementsAsync(maxYok, existingByUrl, ct);
             foreach (var yi in yokItems)
             {
@@ -190,7 +279,6 @@ public sealed class AnnouncementSyncService
                 freshItems.Add(yi);
             }
 
-            // 4. Live Daily Resmi Gazete Higher-Education & University Legislation Monitor
             var rgItems = await FetchResmiGazeteHigherEdAsync(maxResmiGazete, ct);
             foreach (var ri in rgItems)
             {
@@ -198,45 +286,13 @@ public sealed class AnnouncementSyncService
                 freshItems.Add(ri);
             }
 
-            // Preserve older cached items (up to 70 total)
             foreach (var old in existingByUrl.Values)
             {
                 if (!freshItems.Any(x => x.Url.Equals(old.Url, StringComparison.OrdinalIgnoreCase)))
-                {
                     freshItems.Add(old);
-                }
             }
 
-            // Deduplicate by normalized URL path + normalized title (Ogrenci Isleri priority)
-            var deduped = new List<AnnouncementItem>();
-            var seenTitles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var seenUrlKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-            foreach (var item in freshItems
-                .OrderByDescending(x => x.SourceBoard == "Öğrenci İşleri")
-                .ThenByDescending(x => x.SourceBoard == "Resmî Gazete")
-                .ThenByDescending(x => x.DateIso))
-            {
-                var pathKey = Uri.TryCreate(item.Url, UriKind.Absolute, out var u)
-                    ? $"{u.Host.ToLowerInvariant()}{u.AbsolutePath.TrimEnd('/').ToLowerInvariant()}"
-                    : item.Url;
-                // Collapse ogrenci.fsm.edu.tr vs www.fsm.edu.tr duplicates on identical /duyuru/ path
-                if (Uri.TryCreate(item.Url, UriKind.Absolute, out var fu) &&
-                    fu.Host.EndsWith("fsm.edu.tr", StringComparison.OrdinalIgnoreCase))
-                {
-                    pathKey = fu.AbsolutePath.TrimEnd('/').ToLowerInvariant();
-                }
-
-                var titleKey = KnowledgeBaseService.NormalizeTr(item.Title);
-                if (!seenUrlKeys.Add(pathKey) || !seenTitles.Add(titleKey)) continue;
-                deduped.Add(item);
-            }
-
-            freshItems = deduped
-                .OrderByDescending(x => x.DateIso)
-                .ThenBy(x => x.Title)
-                .Take(70)
-                .ToList();
+            freshItems = FilterAndSortItems(freshItems);
 
             lock (_lock)
             {
@@ -250,13 +306,51 @@ public sealed class AnnouncementSyncService
 
             return (true, updated, freshItems.Count,
                 updated > 0
-                    ? $"{updated} yeni resmî duyuru/mevzuat kaydı indirildi ve dizine eklendi (Toplam: {freshItems.Count})."
-                    : $"FSMVÜ, YÖK ve Resmî Gazete canlı akışları güncel ({freshItems.Count} kayıt).");
+                    ? $"{updated} yeni yükseköğretim duyurusu indirildi (Toplam: {freshItems.Count})."
+                    : $"FSMVÜ, YÖK ve Resmî Gazete yükseköğretim akışları güncel ({freshItems.Count} kayıt).");
         }
         catch (Exception ex)
         {
             return (false, 0, Cache.Items.Count, $"Duyurular güncellenemedi (çevrimdışı önbellek aktif): {ex.Message}");
         }
+    }
+
+    private static List<AnnouncementItem> FilterAndSortItems(IEnumerable<AnnouncementItem> items)
+    {
+        var deduped = new List<AnnouncementItem>();
+        var seenTitles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenUrlKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var item in items
+            .Where(x => x != null && IsHigherEdRelevant(x.Title, x.Summary, x.SourceBoard))
+            .OrderByDescending(x => x.SourceBoard == "Öğrenci İşleri")
+            .ThenByDescending(x => x.SourceBoard == "FSMVÜ Genel")
+            .ThenByDescending(x => x.DateIso))
+        {
+            // Repair legacy broken summary prefix ("niversitemiz") if present
+            if (!string.IsNullOrEmpty(item.Summary) && item.Summary.StartsWith("niversitemiz", StringComparison.Ordinal))
+                item.Summary = "Ü" + item.Summary;
+            if (string.IsNullOrWhiteSpace(item.HtmlContent))
+                item.HtmlContent = $"<p>{WebUtility.HtmlEncode(item.Content ?? item.Summary ?? item.Title)}</p>";
+
+            var pathKey = Uri.TryCreate(item.Url, UriKind.Absolute, out var u)
+                ? (u.Host.EndsWith("fsm.edu.tr", StringComparison.OrdinalIgnoreCase)
+                    ? u.AbsolutePath.TrimEnd('/').ToLowerInvariant()
+                    : $"{u.Host.ToLowerInvariant()}{u.AbsolutePath.TrimEnd('/').ToLowerInvariant()}")
+                : item.Url;
+
+            var titleKey = KnowledgeBaseService.NormalizeTr(item.Title);
+            if (!seenUrlKeys.Add(pathKey) || !seenTitles.Add(titleKey)) continue;
+            deduped.Add(item);
+        }
+
+        // Keep FSMVÜ Öğrenci İşleri & FSMVÜ Genel chronologically prioritized without noisy same-day YÖK flooding
+        return deduped
+            .OrderByDescending(x => x.DateIso)
+            .ThenBy(x => x.SourceBoard == "Öğrenci İşleri" ? 0 : (x.SourceBoard == "FSMVÜ Genel" ? 1 : (x.SourceBoard == "Resmî Gazete" ? 2 : 3)))
+            .ThenBy(x => x.Title)
+            .Take(60)
+            .ToList();
     }
 
     private static async Task DiscoverFsmLinksAsync(
@@ -315,7 +409,6 @@ public sealed class AnnouncementSyncService
             if (string.IsNullOrWhiteSpace(category)) category = board;
 
             var rawContentHtml = ExtractDivByClass(html, "fsm-page-news-content");
-            // Hard guard: never include prev/next navigation links
             var navCut = rawContentHtml.IndexOf("fsm-page-news-navigation", StringComparison.OrdinalIgnoreCase);
             if (navCut > 0) rawContentHtml = rawContentHtml[..navCut];
 
@@ -350,10 +443,7 @@ public sealed class AnnouncementSyncService
                 FetchedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm")
             };
         }
-        catch
-        {
-            return null;
-        }
+        catch { return null; }
     }
 
     private static async Task<List<AnnouncementItem>> FetchYokAnnouncementsAsync(
@@ -379,6 +469,7 @@ public sealed class AnnouncementSyncService
 
                 var title = StripTags(m.Groups[2].Value);
                 if (title.Length < 10) continue;
+                if (!IsHigherEdRelevant(title, "", "YÖK")) continue;
 
                 if (existingByUrl.TryGetValue(fullUrl, out var cached) && !string.IsNullOrWhiteSpace(cached.HtmlContent))
                 {
@@ -386,37 +477,30 @@ public sealed class AnnouncementSyncService
                     continue;
                 }
 
-                // Fetch lightweight detail snippet
-                string bodyHtml = "";
+                string bodyHtml = $"<p>{WebUtility.HtmlEncode(title)}</p><p><a class=\"ann-file-link\" href=\"{WebUtility.HtmlEncode(fullUrl)}\" target=\"_blank\" rel=\"noopener noreferrer\">YÖK Resmî Duyurusunu Aç ↗</a></p>";
                 string cleanText = title;
                 var pdfs = new List<string>();
                 try
                 {
                     var dHtml = await Http.GetStringAsync(fullUrl, ct);
-                    bodyHtml = ExtractDivByClass(dHtml, "page-content");
-                    if (string.IsNullOrWhiteSpace(bodyHtml))
-                        bodyHtml = ExtractDivByClass(dHtml, "content-wrapper");
-                    if (string.IsNullOrWhiteSpace(bodyHtml))
-                        bodyHtml = $"<p>{WebUtility.HtmlEncode(title)}</p><p><a class=\"ann-file-link\" href=\"{WebUtility.HtmlEncode(fullUrl)}\" target=\"_blank\" rel=\"noopener noreferrer\">YÖK Resmî Duyurusunu Aç ↗</a></p>";
-                    else
+                    var extracted = ExtractDivByClass(dHtml, "page-content");
+                    if (string.IsNullOrWhiteSpace(extracted))
+                        extracted = ExtractDivByClass(dHtml, "content-wrapper");
+                    if (!string.IsNullOrWhiteSpace(extracted))
                     {
-                        pdfs = ExtractPdfUrls(bodyHtml, absUri);
-                        bodyHtml = SanitizeAnnouncementHtml(bodyHtml, absUri);
-                        cleanText = HtmlToStructuredText(bodyHtml, absUri);
+                        pdfs = ExtractPdfUrls(extracted, absUri);
+                        bodyHtml = SanitizeAnnouncementHtml(extracted, absUri);
+                        cleanText = HtmlToStructuredText(extracted, absUri);
                     }
                 }
-                catch
-                {
-                    bodyHtml = $"<p>{WebUtility.HtmlEncode(title)}</p><p><a class=\"ann-file-link\" href=\"{WebUtility.HtmlEncode(fullUrl)}\" target=\"_blank\" rel=\"noopener noreferrer\">YÖK Resmî Duyurusunu Aç ↗</a></p>";
-                }
+                catch { }
 
-                var todayIso = DateTime.Today.ToString("yyyy-MM-dd");
                 results.Add(new AnnouncementItem
                 {
                     Id = "yok_" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(fullUrl)))[..10].ToLowerInvariant(),
                     Title = title,
                     DateDisplay = DateTime.Today.ToString("d MMMM yyyy", new CultureInfo("tr-TR")),
-                    DateIso = todayIso,
+                    DateIso = DateTime.Today.ToString("yyyy-MM-dd"),
                     SourceBoard = "YÖK",
                     Category = "Yükseköğretim Kurulu (YÖK)",
                     Url = fullUrl,
@@ -448,10 +532,8 @@ public sealed class AnnouncementSyncService
                 if (!seen.Add(href)) continue;
 
                 var title = StripTags(m.Groups[2].Value).TrimStart('–', '-', ' ');
-                if (title.Length < 12 || title.Equals("PDF Görüntüle", StringComparison.OrdinalIgnoreCase)) continue;
-
-                var normTitle = KnowledgeBaseService.NormalizeTr(title);
-                if (!HigherEdKeywords.Any(k => normTitle.Contains(k, StringComparison.Ordinal))) continue;
+                if (title.Length < 14 || title.Equals("PDF Görüntüle", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!IsHigherEdRelevant(title, "", "Resmî Gazete")) continue;
 
                 var todayIso = DateTime.Today.ToString("yyyy-MM-dd");
                 var dateDisp = DateTime.Today.ToString("d MMMM yyyy", new CultureInfo("tr-TR"));
@@ -481,10 +563,6 @@ public sealed class AnnouncementSyncService
         return results;
     }
 
-    /// <summary>
-    /// Extracts the complete inner HTML of the first &lt;div&gt; whose class attribute contains
-    /// <paramref name="classSubstring"/> using balanced div tag depth counting.
-    /// </summary>
     public static string ExtractDivByClass(string html, string classSubstring)
     {
         if (string.IsNullOrWhiteSpace(html) || string.IsNullOrWhiteSpace(classSubstring)) return "";
@@ -502,64 +580,77 @@ public sealed class AnnouncementSyncService
         {
             if (tm.Groups[1].Value == "/") depth--;
             else depth++;
-
             if (depth == 0)
-            {
                 return html.Substring(contentStart, tm.Index - contentStart);
-            }
         }
 
         return html.Substring(contentStart, Math.Min(40000, html.Length - contentStart));
     }
 
-    /// <summary>
-    /// Sanitizes official announcement HTML for crisp corporate rendering inside WebView2:
-    /// preserves semantic tables (including rowspan/colspan), resolves all relative href/src links,
-    /// styles PDF/Word/Excel links as clean clickable pills, and strips unsafe tags or fixed widths.
-    /// </summary>
+    private static readonly HashSet<string> AllowedHtmlTags = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "p", "br", "b", "strong", "i", "em", "u", "ul", "ol", "li",
+        "table", "thead", "tbody", "tr", "th", "td",
+        "h1", "h2", "h3", "h4", "h5", "h6", "a", "img", "div", "span", "blockquote", "hr"
+    };
+
     public static string SanitizeAnnouncementHtml(string rawHtml, Uri baseUri)
     {
         if (string.IsNullOrWhiteSpace(rawHtml)) return "";
-
-        var s = Regex.Replace(rawHtml, @"<(script|style|iframe|object|embed|form|noscript)[^>]*>.*?</\1>", "", RegexOptions.IgnoreCase | RegexOptions.Singleline);
-        s = Regex.Replace(s, @"\son\w+\s*=\s*([""']).*?\1", "", RegexOptions.IgnoreCase | RegexOptions.Singleline);
-
-        // Strip prev/next nav if accidentally inside
+        // Strip dangerous container elements completely (including whitespace before closing >)
+        var s = Regex.Replace(rawHtml, @"<(script|style|iframe|object|embed|form|noscript|svg|math|template|base|meta|link)\b[^>]*>[\s\S]*?</\1\s*>", "", RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"<(script|style|iframe|object|embed|form|noscript|svg|math|template|base|meta|link|input|button|textarea|select)\b[^>]*\/?>", "", RegexOptions.IgnoreCase);
         s = Regex.Replace(s, @"<div[^>]*fsm-page-news-navigation[^>]*>[\s\S]*$", "", RegexOptions.IgnoreCase);
 
-        // Remove rigid inline styles / legacy table width/border attributes so CSS rules format cleanly
-        s = Regex.Replace(s, @"\s(?:style|width|height|border|cellpadding|cellspacing|align|valign|bgcolor)\s*=\s*([""']).*?\1", "", RegexOptions.IgnoreCase);
+        // Strip ALL event handlers (quoted, single-quoted, AND unquoted: onerror=alert(1))
+        s = Regex.Replace(s, @"\s+on[a-z0-9_\-]+\s*=\s*(?:""[^""]*""|'[^']*'|[^\s>]+)", "", RegexOptions.IgnoreCase);
 
-        // Rewrite <a ... href="..."> to absolute HTTPS URL + target="_blank" + file link pill class
-        s = Regex.Replace(s, @"<a\b([^>]*?)href\s*=\s*([""'])([^""']+)\2([^>]*)>(.*?)</a>", m =>
+        // Rebuild tags strictly against whitelist (drops unknown tags & strips all unsafe attributes)
+        s = Regex.Replace(s, @"<(/?)([a-zA-Z][a-zA-Z0-9]*)\b([^>]*)>", m =>
         {
-            var hrefRaw = WebUtility.HtmlDecode(m.Groups[3].Value).Trim();
-            var inner = m.Groups[5].Value;
-            if (hrefRaw.StartsWith("javascript:", StringComparison.OrdinalIgnoreCase)) return inner;
-            string absUrl = Uri.TryCreate(baseUri, hrefRaw, out var abs) ? abs.ToString() : hrefRaw;
-            var plainInner = StripTags(inner);
-            bool isFile = absUrl.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ||
-                          absUrl.EndsWith(".docx", StringComparison.OrdinalIgnoreCase) ||
-                          absUrl.EndsWith(".doc", StringComparison.OrdinalIgnoreCase) ||
-                          absUrl.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase) ||
-                          plainInner.Equals("PDF", StringComparison.OrdinalIgnoreCase);
+            var slash = m.Groups[1].Value;
+            var tag = m.Groups[2].Value.ToLowerInvariant();
+            var attrs = m.Groups[3].Value;
 
-            var cls = isFile ? " class=\"ann-file-link\"" : "";
-            var displayInner = plainInner.Equals("PDF", StringComparison.OrdinalIgnoreCase) ? "📄 PDF" : inner;
-            return $"<a{cls} href=\"{WebUtility.HtmlEncode(absUrl)}\" target=\"_blank\" rel=\"noopener noreferrer\">{displayInner}</a>";
+            if (!AllowedHtmlTags.Contains(tag))
+                return "";
+
+            if (slash == "/")
+                return $"</{tag}>";
+
+            if (tag == "br" || tag == "hr")
+                return $"<{tag} />";
+
+            if (tag == "a")
+            {
+                var hm = Regex.Match(attrs, @"href\s*=\s*(?:""([^""]*)""|'([^']*)'|([^\s>]+))", RegexOptions.IgnoreCase);
+                var hrefRaw = hm.Success ? WebUtility.HtmlDecode(hm.Groups[1].Success ? hm.Groups[1].Value : hm.Groups[2].Success ? hm.Groups[2].Value : hm.Groups[3].Value).Trim() : "";
+                if (!Uri.TryCreate(baseUri, hrefRaw, out var abs) || (abs.Scheme != Uri.UriSchemeHttp && abs.Scheme != Uri.UriSchemeHttps))
+                    return "<span>";
+                var absUrl = abs.ToString();
+                bool isFile = absUrl.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ||
+                              absUrl.EndsWith(".docx", StringComparison.OrdinalIgnoreCase) ||
+                              absUrl.EndsWith(".doc", StringComparison.OrdinalIgnoreCase) ||
+                              absUrl.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase);
+                var cls = isFile ? " class=\"ann-file-link\"" : "";
+                return $"<a{cls} href=\"{WebUtility.HtmlEncode(absUrl)}\" target=\"_blank\" rel=\"noopener noreferrer\">";
+            }
+
+            if (tag == "img")
+            {
+                var sm = Regex.Match(attrs, @"src\s*=\s*(?:""([^""]*)""|'([^']*)'|([^\s>]+))", RegexOptions.IgnoreCase);
+                var srcRaw = sm.Success ? WebUtility.HtmlDecode(sm.Groups[1].Success ? sm.Groups[1].Value : sm.Groups[2].Success ? sm.Groups[2].Value : sm.Groups[3].Value).Trim() : "";
+                if (srcRaw.StartsWith("data:", StringComparison.OrdinalIgnoreCase) ||
+                    !Uri.TryCreate(baseUri, srcRaw, out var abs) ||
+                    (abs.Scheme != Uri.UriSchemeHttp && abs.Scheme != Uri.UriSchemeHttps))
+                    return "";
+                return $"<img src=\"{WebUtility.HtmlEncode(abs.ToString())}\" referrerpolicy=\"no-referrer\" loading=\"lazy\" />";
+            }
+
+            return $"<{tag}>";
         }, RegexOptions.IgnoreCase | RegexOptions.Singleline);
 
-        // Rewrite <img src="..."> to absolute URL with no-referrer
-        s = Regex.Replace(s, @"<img\b([^>]*?)src\s*=\s*([""'])([^""']+)\2([^>]*)/?>", m =>
-        {
-            var srcRaw = WebUtility.HtmlDecode(m.Groups[3].Value).Trim();
-            string absSrc = Uri.TryCreate(baseUri, srcRaw, out var abs) ? abs.ToString() : srcRaw;
-            return $"<img src=\"{WebUtility.HtmlEncode(absSrc)}\" referrerpolicy=\"no-referrer\" loading=\"lazy\" />";
-        }, RegexOptions.IgnoreCase | RegexOptions.Singleline);
-
-        // Remove empty paragraphs containing only &nbsp; or whitespace
-        s = Regex.Replace(s, @"<p[^>]*>(?:\s|&nbsp;|&#160;|<br\s*/?>)*</p>", "", RegexOptions.IgnoreCase);
-
+        s = Regex.Replace(s, @"<p>(?:\s|&nbsp;|&#160;|<br\s*/?>)*</p>", "", RegexOptions.IgnoreCase);
         return s.Trim();
     }
 
@@ -567,13 +658,12 @@ public sealed class AnnouncementSyncService
     {
         if (string.IsNullOrWhiteSpace(rawHtml)) return title;
 
-        // Prefer paragraph text outside <table> blocks so table headers don't pollute card previews
         var withoutTables = Regex.Replace(rawHtml, @"<table\b[^>]*>.*?</table>", " ", RegexOptions.IgnoreCase | RegexOptions.Singleline);
         var text = StripTags(withoutTables);
         if (text.Length < 25) text = StripTags(rawHtml);
 
-        // Strip redundant leading ALL-CAPS shouting headings
-        text = Regex.Replace(text, @"^(?:FATİH SULTAN MEHMET VAKIF ÜNİVERSİTESİ|ÖĞRETİM ELEMANI ALIMI [A-ZÇĞİÖŞÜ\s]{8,80})\s*", "", RegexOptions.None);
+        // Safe word-boundary leading banner strip (NEVER eats the first 'Ü' of 'Üniversitemiz'!)
+        text = Regex.Replace(text, @"^FATİH SULTAN MEHMET VAKIF ÜNİVERSİTESİ(?:\s+REKTÖRLÜĞÜNDEN)?\s+", "", RegexOptions.None);
         text = Regex.Replace(text, @"Bir Önceki Duyuruyu Oku.*$", "", RegexOptions.IgnoreCase);
         text = Regex.Replace(text, @"\s+", " ").Trim();
 
@@ -591,7 +681,6 @@ public sealed class AnnouncementSyncService
         var s = Regex.Replace(rawHtml, @"<(script|style|noscript)[^>]*>.*?</\1>", " ", RegexOptions.IgnoreCase | RegexOptions.Singleline);
         s = Regex.Replace(s, @"<div[^>]*fsm-page-news-navigation[^>]*>[\s\S]*$", "", RegexOptions.IgnoreCase);
 
-        // Convert <a href="...pdf">text</a> into "text (URL)" so AI knows exact PDF links
         s = Regex.Replace(s, @"<a\b[^>]*href\s*=\s*([""'])([^""']+)\1[^>]*>(.*?)</a>", m =>
         {
             var hrefRaw = WebUtility.HtmlDecode(m.Groups[2].Value).Trim();
@@ -604,7 +693,6 @@ public sealed class AnnouncementSyncService
             return label;
         }, RegexOptions.IgnoreCase | RegexOptions.Singleline);
 
-        // Convert <tr>...</tr> rows into clean pipe-separated lines
         s = Regex.Replace(s, @"<tr\b[^>]*>(.*?)</tr>", m =>
         {
             var cells = new List<string>();
@@ -632,7 +720,7 @@ public sealed class AnnouncementSyncService
             if (Uri.TryCreate(baseUri, pHref, out var absPdf))
             {
                 var pUrl = absPdf.ToString();
-                if (!pdfUrls.Contains(pUrl, StringComparer.OrdinalIgnoreCase))
+                if (!pdfUrls.Any(u => u.Equals(pUrl, StringComparison.OrdinalIgnoreCase)))
                     pdfUrls.Add(pUrl);
             }
         }

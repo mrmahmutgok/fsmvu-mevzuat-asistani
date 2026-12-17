@@ -5,7 +5,7 @@ namespace FsmvuMevzuatAsistani.Models;
 public sealed class CorpusBundle
 {
     [JsonPropertyName("version")]
-    public string Version { get; set; } = "2.0.0";
+    public string Version { get; set; } = "1.0.0";
 
     [JsonPropertyName("generatedAt")]
     public string GeneratedAt { get; set; } = "";
@@ -72,6 +72,15 @@ public sealed class DocumentEntry
 
     [JsonPropertyName("summary")]
     public string Summary { get; set; } = "";
+
+    [JsonPropertyName("normLevel")]
+    public string NormLevel { get; set; } = "";
+
+    [JsonPropertyName("normWeight")]
+    public double NormWeight { get; set; } = 0.85;
+
+    [JsonPropertyName("validityStatus")]
+    public string ValidityStatus { get; set; } = "Yürürlükte";
 }
 
 public sealed class TextChunk
@@ -111,6 +120,15 @@ public sealed class TextChunk
 
     [JsonPropertyName("text")]
     public string Text { get; set; } = "";
+
+    [JsonPropertyName("normLevel")]
+    public string NormLevel { get; set; } = "";
+
+    [JsonPropertyName("normWeight")]
+    public double NormWeight { get; set; } = 0.85;
+
+    [JsonPropertyName("validityStatus")]
+    public string ValidityStatus { get; set; } = "Yürürlükte";
 }
 
 public sealed class FaqEntry
@@ -125,13 +143,49 @@ public sealed class FaqEntry
     public string DocId { get; set; } = "";
 }
 
+public sealed class VerifiedFaqItem
+{
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = "";
+
+    [JsonPropertyName("category")]
+    public string Category { get; set; } = "";
+
+    [JsonPropertyName("levels")]
+    public List<string> Levels { get; set; } = new();
+
+    [JsonPropertyName("excludeKeywords")]
+    public List<string> ExcludeKeywords { get; set; } = new();
+
+    [JsonPropertyName("keywords")]
+    public List<string> Keywords { get; set; } = new();
+
+    [JsonPropertyName("question")]
+    public string Question { get; set; } = "";
+
+    [JsonPropertyName("answerMarkdown")]
+    public string AnswerMarkdown { get; set; } = "";
+
+    [JsonPropertyName("legalBasis")]
+    public string LegalBasis { get; set; } = "";
+
+    [JsonPropertyName("articleRef")]
+    public string ArticleRef { get; set; } = "";
+
+    [JsonPropertyName("docId")]
+    public string DocId { get; set; } = "";
+
+    [JsonPropertyName("followUps")]
+    public List<string> FollowUps { get; set; } = new();
+}
+
 public sealed class AnnouncementItem
 {
     public string Id { get; set; } = "";
     public string Title { get; set; } = "";
     public string DateDisplay { get; set; } = "";
     public string DateIso { get; set; } = "";
-    public string SourceBoard { get; set; } = "Öğrenci İşleri"; // "Öğrenci İşleri" | "FSMVÜ Genel" | "YÖK" | "Resmî Gazete"
+    public string SourceBoard { get; set; } = "Öğrenci İşleri";
     public string Category { get; set; } = "Öğrenci İşleri Direktörlüğü";
     public string Url { get; set; } = "";
     public string Summary { get; set; } = "";
@@ -204,81 +258,117 @@ public sealed class CalendarEvent
     public string WarningNote { get; set; } = "";
 }
 
+public sealed class StaffSignatureProfile
+{
+    public string FullName { get; set; } = "";
+    public string Title { get; set; } = "Öğrenci İşleri Büro Görevlisi";
+    public string Department { get; set; } = "Öğrenci İşleri Direktörlüğü";
+    public string Campus { get; set; } = "Haliç Yerleşkesi";
+    public string Phone { get; set; } = "0212 521 81 00";
+    public string Extension { get; set; } = "";
+    public string Email { get; set; } = "";
+    public bool UseParametricCorporateHtml { get; set; } = true;
+    public bool UseImageSignature { get; set; } = false;
+    public string ImageFileName { get; set; } = "";
+}
+
 public sealed class AppSettings
 {
-    // AI provider: "local" | "gemini" | "groq" | "openrouter" | "ollama"
-    public string AiProvider { get; set; } = "local";
+    // AI provider: "local" | "gemini" | "groq" | "openrouter"
+    public string AiProvider { get; set; } = "gemini";
     public string GeminiModel { get; set; } = "gemini-3.5-flash-lite";
+    public string FallbackGeminiModel { get; set; } = "gemini-4-hydrogen";
     public string GroqModel { get; set; } = "openai/gpt-oss-120b";
     public string OpenRouterModel { get; set; } = "google/gemma-3-27b-it:free";
-    public string OllamaUrl { get; set; } = "http://localhost:11434";
-    public string OllamaModel { get; set; } = "gemma2:9b";
     public string EncryptedApiKey { get; set; } = "";
+    public string SharedEncryptedApiKey { get; set; } = "";
+    public List<string> SharedEncryptedApiKeyPool { get; set; } = new();
 
-    // NotebookLM configuration
+    // Google Workspace Internal OAuth 2.0 (@fsm.edu.tr — zero App Password!)
+    public string EncryptedOAuthRefreshToken { get; set; } = "";
+    public string EncryptedOAuthAccessToken { get; set; } = "";
+    public string OAuthAccessTokenExpiresUtc { get; set; } = "";
+    public string OAuthUserEmail { get; set; } = "";
+    public string OAuthUserName { get; set; } = "";
+    public string SharedDriveLastSyncAt { get; set; } = "";
+
+    // Shared corporate NotebookLM link (read-only backup verification)
     public string NotebookUrl { get; set; } = "https://notebook.google.com/notebook/8ee91d5a-9c08-4081-af1f-65521589e8e1";
-    public string CorporateAccountHint { get; set; } = "fsmvuoid@gmail.com";
-    public string PreferredBrowser { get; set; } = "auto";
-
-    // Corporate FSMVU Email (Google Workspace IMAP/SMTP) + User-Managed Signatures
-    public string MailAddress { get; set; } = "";
-    public string EncryptedMailPassword { get; set; } = "";
-    public string ImapHost { get; set; } = "imap.gmail.com";
-    public int ImapPort { get; set; } = 993;
-    public string SmtpHost { get; set; } = "smtp.gmail.com";
-    public int SmtpPort { get; set; } = 587;
     public string DefaultSignatureId { get; set; } = "";
     public List<EmailSignatureItem> Signatures { get; set; } = new();
+    public StaffSignatureProfile StaffSignature { get; set; } = new();
+    public bool HideSystemMailAlerts { get; set; } = true;
 
-    // Announcements auto-sync & GitHub Auto-Update
+    // Announcements auto-sync & Locked GitHub Auto-Update
     public bool AutoSyncAnnouncements { get; set; } = true;
     public bool AutoCheckUpdates { get; set; } = true;
-    public string GithubRepo { get; set; } = "mrmahmutgok/fsmvu-mevzuat-asistani";
+    public string GithubRepo { get; set; } = BuildConfig.LockedGithubRepo;
 
-    // Desktop behavior
+    // UI & Desktop behavior
+    public bool DarkMode { get; set; } = false;
     public bool MinimizeToTrayOnClose { get; set; } = true;
     public bool TrayBalloonShown { get; set; } = false;
 }
 
 public sealed class SettingsViewDto
 {
-    public string AiProvider { get; set; } = "local";
+    public string AiProvider { get; set; } = "gemini";
     public string GeminiModel { get; set; } = "gemini-3.5-flash-lite";
+    public string FallbackGeminiModel { get; set; } = "gemini-4-hydrogen";
     public string GroqModel { get; set; } = "openai/gpt-oss-120b";
     public string OpenRouterModel { get; set; } = "google/gemma-3-27b-it:free";
-    public string OllamaUrl { get; set; } = "http://localhost:11434";
-    public string OllamaModel { get; set; } = "gemma2:9b";
     public bool HasApiKey { get; set; }
-    public string ApiKeyMasked { get; set; } = "";
+    public bool HasPersonalApiKey { get; set; }
+    public bool HasSharedApiKey { get; set; }
+    public string ApiKeyStatusLabel { get; set; } = "";
+    public bool OAuthConnected { get; set; }
+    public string OAuthUserEmail { get; set; } = "";
+    public string OAuthUserName { get; set; } = "";
+    public bool HasOAuthClientConfig { get; set; }
+    public string SharedDriveLastSyncAt { get; set; } = "";
     public string NotebookUrl { get; set; } = "";
-    public string CorporateAccountHint { get; set; } = "fsmvuoid@gmail.com";
-    public string PreferredBrowser { get; set; } = "auto";
+    public bool DarkMode { get; set; }
     public bool MinimizeToTrayOnClose { get; set; } = true;
-    public bool CorporateProfileActive { get; set; }
-    public bool PersonalProfileActive { get; set; }
-    public bool MailProfileActive { get; set; }
-    public string DetectedBrowserName { get; set; } = "";
-    public string MailAddress { get; set; } = "";
-    public bool HasMailPassword { get; set; }
-    public string ImapHost { get; set; } = "imap.gmail.com";
-    public int ImapPort { get; set; } = 993;
-    public string SmtpHost { get; set; } = "smtp.gmail.com";
-    public int SmtpPort { get; set; } = 587;
+    public bool HideSystemMailAlerts { get; set; } = true;
     public string DefaultSignatureId { get; set; } = "";
     public List<EmailSignatureItem> Signatures { get; set; } = new();
+    public StaffSignatureProfile StaffSignature { get; set; } = new();
     public bool AutoSyncAnnouncements { get; set; } = true;
     public bool AutoCheckUpdates { get; set; } = true;
-    public string GithubRepo { get; set; } = "mrmahmutgok/fsmvu-mevzuat-asistani";
+    public string GithubRepo { get; set; } = BuildConfig.LockedGithubRepo;
+    public bool GithubRepoLocked { get; set; } = true;
+    public string VisibleVersion { get; set; } = BuildConfig.VisibleVersion;
+    public string BuildTimestampFormatted { get; set; } = BuildConfig.BuildTimestampFormatted;
+    public string AuthorAttribution { get; set; } = BuildConfig.AuthorAttribution;
 }
 
 public sealed class UpdateManifestDto
 {
+    [JsonPropertyName("version")]
     public string Version { get; set; } = "";
+
+    [JsonPropertyName("buildTimestamp")]
+    public long BuildTimestamp { get; set; }
+
+    [JsonPropertyName("releaseDate")]
     public string ReleaseDate { get; set; } = "";
+
+    [JsonPropertyName("downloadUrl")]
     public string DownloadUrl { get; set; } = "";
+
+    [JsonPropertyName("sha256")]
     public string Sha256 { get; set; } = "";
+
+    [JsonPropertyName("signatureEd25519")]
+    public string SignatureEd25519 { get; set; } = "";
+
+    [JsonPropertyName("sizeBytes")]
     public long SizeBytes { get; set; }
+
+    [JsonPropertyName("releaseNotes")]
     public string ReleaseNotes { get; set; } = "";
+
+    [JsonPropertyName("releasePageUrl")]
     public string ReleasePageUrl { get; set; } = "";
 }
 
@@ -286,15 +376,19 @@ public sealed class UpdateCheckResultDto
 {
     public bool CheckedOk { get; set; }
     public bool HasUpdate { get; set; }
-    public string CurrentVersion { get; set; } = "";
+    public string CurrentVersion { get; set; } = BuildConfig.VisibleVersion;
+    public long CurrentBuildTimestamp { get; set; } = BuildConfig.BuildTimestampUtc;
     public string LatestVersion { get; set; } = "";
+    public long LatestBuildTimestamp { get; set; }
     public string DownloadUrl { get; set; } = "";
     public string Sha256 { get; set; } = "";
+    public string SignatureEd25519 { get; set; } = "";
+    public bool SignatureVerified { get; set; }
     public long SizeBytes { get; set; }
     public string ReleaseDate { get; set; } = "";
     public string ReleaseNotes { get; set; } = "";
     public string ReleasePageUrl { get; set; } = "";
-    public string Repo { get; set; } = "";
+    public string Repo { get; set; } = BuildConfig.LockedGithubRepo;
     public string Message { get; set; } = "";
 }
 
@@ -323,6 +417,14 @@ public sealed class ChatTurn
     public string Content { get; set; } = "";
 }
 
+public sealed class StudentContextDto
+{
+    public string Level { get; set; } = "";           // Önlisans | Lisans | Tezli YL | Tezsiz YL | Doktora | Hazırlık
+    public string EntryYear { get; set; } = "";       // 2019..2026
+    public string AdmissionChannel { get; set; } = "";// YKS | DGS | Yatay Geçiş | Uluslararası-YÖS
+    public string ScholarshipStatus { get; set; } = "";// Tam Burslu | %50 İndirimli | Ücretli | Engelli İndirimi
+}
+
 public sealed class CitationDto
 {
     public string DocId { get; set; } = "";
@@ -332,6 +434,10 @@ public sealed class CitationDto
     public int Page { get; set; } = 1;
     public string Heading { get; set; } = "";
     public string Excerpt { get; set; } = "";
+    public string FullText { get; set; } = "";
+    public string NormLevel { get; set; } = "";
+    public double NormWeight { get; set; } = 0.85;
+    public string ValidityStatus { get; set; } = "Yürürlükte";
     public string RelativePath { get; set; } = "";
     public string SourceUrl { get; set; } = "";
     public bool IsUserAdded { get; set; }
@@ -346,10 +452,13 @@ public sealed class ChatResponseDto
     public string ModeLabel { get; set; } = "";
     public string? FallbackNotice { get; set; }
     public bool IsSmallTalk { get; set; }
+    public bool ServedFromCache { get; set; }
+    public string CacheLabel { get; set; } = "";
+    public string MaskedQueryPreview { get; set; } = "";
+    public int MaskedItemCount { get; set; }
     public List<CitationDto> Citations { get; set; } = new();
     public List<CalendarEvent> RelatedDates { get; set; } = new();
     public List<string> FollowUps { get; set; } = new();
-    public bool SuggestNotebookLm { get; set; }
     public QuotaStatusDto? Quota { get; set; }
 }
 
@@ -365,6 +474,7 @@ public sealed class EmailSignatureItem
 public sealed class EmailAttachmentDto
 {
     public int Index { get; set; }
+    public string AttachmentId { get; set; } = "";
     public string FileName { get; set; } = "";
     public string ContentType { get; set; } = "";
     public string Extension { get; set; } = "";
@@ -374,9 +484,17 @@ public sealed class EmailAttachmentDto
 public sealed class EmailMessageDto
 {
     public string Uid { get; set; } = "";
+    public string ThreadId { get; set; } = "";
+    public string ThreadIdHash { get; set; } = "";
     public string FolderKey { get; set; } = "inbox";
     public string FromName { get; set; } = "";
     public string FromAddress { get; set; } = "";
+    public string ReplyToAddress { get; set; } = "";
+    public string OriginalSenderAddress { get; set; } = "";
+    public string SafeReplyRecipient { get; set; } = "";
+    public bool IsGroupForwarded { get; set; }
+    public string GroupWarning { get; set; } = "";
+    public bool IsSystemNotification { get; set; }
     public string ToDisplay { get; set; } = "";
     public string Subject { get; set; } = "";
     public string DateDisplay { get; set; } = "";
@@ -387,6 +505,9 @@ public sealed class EmailMessageDto
     public string Category { get; set; } = "Genel";
     public bool IsUnread { get; set; }
     public string MessageId { get; set; } = "";
+    public string LockStatus { get; set; } = "";
+    public string LockedByName { get; set; } = "";
+    public string LockedByEmail { get; set; } = "";
     public List<EmailAttachmentDto> Attachments { get; set; } = new();
 }
 
@@ -394,10 +515,59 @@ public sealed class EmailDraftDto
 {
     public string Subject { get; set; } = "";
     public string Body { get; set; } = "";
+    public string MaskedPreview { get; set; } = "";
+    public int MaskedItemCount { get; set; }
+    public string SafeRecipient { get; set; } = "";
+    public string GroupWarning { get; set; } = "";
+    public string SpreadsheetNotice { get; set; } = "";
     public string Category { get; set; } = "Genel";
     public string ModeLabel { get; set; } = "";
     public List<CitationDto> Citations { get; set; } = new();
     public QuotaStatusDto? Quota { get; set; }
+}
+
+public sealed class GmailDraftCreatedDto
+{
+    public bool Success { get; set; }
+    public string DraftId { get; set; } = "";
+    public string ThreadId { get; set; } = "";
+    public string WebmailUrl { get; set; } = "";
+    public string Recipient { get; set; } = "";
+    public string Subject { get; set; } = "";
+    public string Message { get; set; } = "";
+    public List<string> BlockedPlaceholders { get; set; } = new();
+}
+
+public sealed class StaffThreadLockDto
+{
+    public string ThreadIdHash { get; set; } = "";
+    public string Status { get; set; } = "";
+    public string StaffName { get; set; } = "";
+    public string StaffEmail { get; set; } = "";
+    public string UpdatedAt { get; set; } = "";
+    public string ExpiresAt { get; set; } = "";
+}
+
+public sealed class SharedDriveSyncResultDto
+{
+    public bool Success { get; set; }
+    public bool TeamConfigLoaded { get; set; }
+    public bool AnnouncementsLoaded { get; set; }
+    public bool FaqCacheLoaded { get; set; }
+    public int AnnouncementsCount { get; set; }
+    public int FaqCacheCount { get; set; }
+    public string SyncedAt { get; set; } = "";
+    public string Message { get; set; } = "";
+}
+
+public sealed class CalculatorResultDto
+{
+    public string CalculatorName { get; set; } = "";
+    public string VerdictBadge { get; set; } = ""; // "Uygun" | "Koşullu" | "Uygun Değil" | "Bilgi"
+    public string SummaryTitle { get; set; } = "";
+    public string ExplanationMarkdown { get; set; } = "";
+    public string LegalBasis { get; set; } = "";
+    public List<KeyValuePair<string, string>> Breakdown { get; set; } = new();
 }
 
 public sealed class SearchResultDto
@@ -408,6 +578,8 @@ public sealed class SearchResultDto
     public string Category { get; set; } = "";
     public string FileType { get; set; } = "";
     public string Snippet { get; set; } = "";
+    public string FullText { get; set; } = "";
+    public string NormLevel { get; set; } = "";
     public int Page { get; set; } = 1;
     public string Heading { get; set; } = "";
     public string RelativePath { get; set; } = "";

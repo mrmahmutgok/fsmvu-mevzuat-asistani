@@ -17,6 +17,8 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppFullName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
+AppCopyright=© 2026 Fatih Sultan Mehmet Vakıf Üniversitesi — Mahmut GÖK (Öğrenci İşleri Büro Görevlisi · Dijitalleştirme ve Teknoloji Süreçleri)
+VersionInfoCopyright=© 2026 FSMVÜ Öğrenci İşleri Direktörlüğü — Mahmut GÖK
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL=https://github.com/mrmahmutgok/fsmvu-mevzuat-asistani/releases/latest
@@ -50,7 +52,7 @@ Name: "desktopicon"; Description: "Masaüstüne kısayol simgesi oluştur"; Grou
 Name: "startupicon"; Description: "Windows açıldığında sistem tepsisinde (görev çubuğunda) hazır başlat"; GroupDescription: "Başlangıç Seçenekleri:"; Flags: unchecked
 
 [Files]
-Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#PublishDir}\*"; DestDir: "{app}"; Excludes: "*.pdb"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#ProjectRoot}\01_NotDefteri_Kaynaklari\*"; DestDir: "{app}\Sources"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "prereqs\MicrosoftEdgeWebview2Setup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: NeedsWebView2Runtime
 
@@ -58,7 +60,7 @@ Source: "prereqs\MicrosoftEdgeWebview2Setup.exe"; DestDir: "{tmp}"; Flags: delet
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\Assets\fsmvu.ico"; AppUserModelID: "FSMVU.OgrenciIsleri.MevzuatAsistani.1"
 Name: "{group}\{#MyAppName} Kaldır"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\Assets\fsmvu.ico"; AppUserModelID: "FSMVU.OgrenciIsleri.MevzuatAsistani.1"; Tasks: desktopicon
-Name: "{userstartup}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\Assets\fsmvu.ico"; Tasks: startupicon
+Name: "{userstartup}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tray"; IconFilename: "{app}\Assets\fsmvu.ico"; Tasks: startupicon
 
 [Run]
 Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "Microsoft Edge WebView2 bileşeni kuruluyor..."; Flags: waituntilterminated runhidden; Check: NeedsWebView2Runtime

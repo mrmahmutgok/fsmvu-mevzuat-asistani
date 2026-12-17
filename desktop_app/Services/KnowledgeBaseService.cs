@@ -55,10 +55,32 @@ public sealed class KnowledgeBaseService
     public List<DocumentEntry> Documents { get; private set; } = new();
     public List<TextChunk> Chunks { get; private set; } = new();
     public List<FaqEntry> Faqs { get; private set; } = new();
+    public List<VerifiedFaqItem> VerifiedFaqs { get; private set; } = new();
     public string IndexUpdatedAt { get; private set; } = DateTime.Now.ToString("yyyy-MM-dd");
+
+    // Higher-education legal synonym expansion (0 MB local model)
+    private static readonly (string Trigger, string[] Expansion)[] LegalSynonyms =
+    {
+        ("kayit dondur", new[] { "izinli", "kayit dondurma", "mazeretli izin" }),
+        ("izinli sayil", new[] { "kayit dondur", "kayit dondurma" }),
+        ("azami sure", new[] { "ek sinav", "44", "sinirsiz sinav", "ilisik" }),
+        ("ek madde 1", new[] { "merkezi yerlestirme", "yatay gecis", "taban puan", "myp" }),
+        ("myp", new[] { "merkezi yerlestirme", "ek madde 1", "yatay gecis" }),
+        ("cap", new[] { "cift anadal", "basari dilimi", "yuzde 20" }),
+        ("cift anadal", new[] { "cap", "anadal", "yuzde 20" }),
+        ("engelli", new[] { "engelsiz", "burs", "indirim", "ozurlu", "rapor" }),
+        ("tek ders", new[] { "mezuniyet", "tek ders sinav" }),
+        ("askerlik", new[] { "askeralma", "tecil", "erteleme", "7179" }),
+        ("veli", new[] { "kvkk", "6698", "kisisel veri", "ucuncu kisi", "acik riza" }),
+        ("harc", new[] { "ogrenim ucret", "taksit", "burs" }),
+        ("muafiyet", new[] { "intibak", "kredi transfer", "esdeger" })
+    };
 
     private readonly List<Dictionary<string, int>> _chunkTermFreqs = new();
     private readonly List<int> _chunkLengths = new();
+    private readonly List<string> _chunkNormTexts = new();
+    private readonly List<string> _chunkNormTitles = new();
+    private readonly List<string> _chunkNormHeads = new();
     private readonly Dictionary<string, int> _docFreq = new(StringComparer.Ordinal);
     private double _avgChunkLen = 100.0;
 
@@ -137,8 +159,146 @@ public sealed class KnowledgeBaseService
                 _userCorpus = new CorpusBundle();
             }
 
+            var faqCachePath = FindDataFile("verified_faq_cache.json");
+            if (faqCachePath is not null && File.Exists(faqCachePath))
+            {
+                try
+                {
+                    var fqJson = File.ReadAllText(faqCachePath, Encoding.UTF8);
+                    VerifiedFaqs = JsonSerializer.Deserialize<List<VerifiedFaqItem>>(fqJson, JsonOpts) ?? new();
+                }
+                catch { VerifiedFaqs = new(); }
+            }
+
             RebuildInMemoryIndexLocked();
         }
+    }
+
+    public int ImportVerifiedFaqCacheJson(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return 0;
+        try
+        {
+            var items = JsonSerializer.Deserialize<List<VerifiedFaqItem>>(json, JsonOpts);
+            if (items == null || items.Count == 0) return 0;
+            lock (_syncLock)
+            {
+                VerifiedFaqs = items;
+                return VerifiedFaqs.Count;
+            }
+        }
+        catch { return 0; }
+    }
+
+    /// <summary>
+    /// 0-Token Golden FAQ Cache matcher for standard, frequently-asked Student Affairs questions.
+    /// Respects StudentContext level and item ExcludeKeywords so graduate/prep/exception queries are never misrouted.
+    /// </summary>
+    public VerifiedFaqItem? MatchVerifiedFaq(string query, StudentContextDto? studentContext = null)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return null;
+        lock (_syncLock)
+        {
+            if (VerifiedFaqs.Count == 0) return null;
+            var normQ = NormalizeTr(query);
+            // Never short-circuit very long personalized petitions/emails through generic FAQ cache
+            if (normQ.Length > 155) return null;
+            var qTokens = TokenizeAndStem(query, dropStopWords: true).Distinct().ToList();
+            if (qTokens.Count < 2) return null;
+
+            string selectedLevel = NormalizeTr(studentContext?.Level ?? "");
+            bool hasSpecificCtx = !string.IsNullOrWhiteSpace(studentContext?.EntryYear) ||
+                                  !string.IsNullOrWhiteSpace(studentContext?.AdmissionChannel) ||
+                                  !string.IsNullOrWhiteSpace(studentContext?.ScholarshipStatus);
+            if (hasSpecificCtx) return null;
+
+            VerifiedFaqItem? best = null;
+            double bestScore = 0;
+
+            foreach (var item in VerifiedFaqs)
+            {
+                // Respect ExcludeKeywords (e.g. do not return undergraduate azami süre FAQ when query mentions lisansüstü/doktora)
+                if (item.ExcludeKeywords != null && item.ExcludeKeywords.Any(ex => !string.IsNullOrWhiteSpace(ex) && normQ.Contains(NormalizeTr(ex), StringComparison.Ordinal)))
+                    continue;
+
+                // Respect selected Level chip if specified
+                if (!string.IsNullOrWhiteSpace(selectedLevel) && item.Levels != null && item.Levels.Count > 0)
+                {
+                    bool levelMatches = item.Levels.Any(lv =>
+                    {
+                        var nlv = NormalizeTr(lv);
+                        return selectedLevel.Contains(nlv, StringComparison.Ordinal) ||
+                               (nlv == "lisansustu" && (selectedLevel.Contains("yuksek") || selectedLevel.Contains("doktora") || selectedLevel.Contains("tez")));
+                    });
+                    if (!levelMatches) continue;
+                }
+
+                double score = 0;
+                int kwHits = 0;
+                foreach (var kw in item.Keywords)
+                {
+                    var nkw = NormalizeTr(kw);
+                    if (!string.IsNullOrEmpty(nkw) && normQ.Contains(nkw, StringComparison.Ordinal))
+                    {
+                        kwHits++;
+                        score += nkw.Contains(' ') ? 3.5 : 2.0;
+                    }
+                }
+
+                var itemTokens = TokenizeAndStem(item.Question, dropStopWords: true).Distinct().ToHashSet();
+                int overlap = qTokens.Count(t => itemTokens.Contains(t));
+                double jaccard = (double)overlap / Math.Max(1, qTokens.Count + itemTokens.Count - overlap);
+                score += jaccard * 6.0;
+
+                if (kwHits >= 2 || (kwHits >= 1 && jaccard >= 0.35))
+                {
+                    if (score > bestScore)
+                    {
+                        bestScore = score;
+                        best = item;
+                    }
+                }
+            }
+
+            return bestScore >= 4.2 ? best : null;
+        }
+    }
+
+    /// <summary>
+    /// Norm Hierarchy weighting: Kanun (1.00) > YÖK Yönetmelik (0.98) > FSMVÜ Yönetmelik (0.95)
+    /// > FSMVÜ Yönerge (0.90) > Usul-Esas/Kılavuz (0.82) > Duyuru (0.78) > Özet/SSS/Rehber (0.50).
+    /// Summary/FAQ check runs BEFORE YÖK category so YÖK FAQ sheets NEVER outrank binding FSMVÜ regulations!
+    /// </summary>
+    public static (string Level, double Weight) ComputeNormHierarchy(string category, string title, string fileType, string relativePath)
+    {
+        var cat = NormalizeTr(category);
+        var tit = NormalizeTr(title);
+        var rel = NormalizeTr(relativePath);
+
+        if (cat.Contains("kanun") || tit.Contains("sayili kanun") ||
+            tit.Contains("2547") || tit.Contains("6698") || tit.Contains("7179") ||
+            tit.Contains("3071") || tit.Contains("4982") || tit.Contains("5510"))
+            return ("Kanun / Üst Mevzuat", 1.00);
+
+        if (tit.Contains("ozeti") || tit.Contains("ozet") || tit.Contains("sikca sorulan") ||
+            cat.Contains("genel bilgiler") || cat.Contains("sikca sorulan") ||
+            rel.Contains("fsmvu_burslari") || rel.Contains("resmi_sss"))
+            return ("Özet / Bilgi Notu", 0.50);
+
+        if (tit.Contains("uygulama esaslari") && cat.Contains("yok ust"))
+            return ("YÖK Uygulama Rehberi", 0.84);
+
+        if (cat.Contains("yok ust") || (tit.Contains("yok") && tit.Contains("yonetmelig")))
+            return ("YÖK Çerçeve Yönetmeliği", 0.98);
+        if (cat.Contains("yonetmelik") || tit.Contains("yonetmelig"))
+            return ("FSMVÜ Yönetmeliği", 0.95);
+        if (cat.Contains("yonerge") || tit.Contains("yonerges"))
+            return ("FSMVÜ Yönergesi", 0.90);
+        if (cat.Contains("usul") || cat.Contains("kilavuz") || tit.Contains("usul") || tit.Contains("esaslar"))
+            return ("Uygulama Esası / Kılavuz", 0.82);
+        if (cat.Contains("duyuru") || fileType == "DUYURU")
+            return ("Resmî Duyuru", 0.78);
+        return ("Kurumsal Kaynak", 0.75);
     }
 
     public void RefreshAnnouncementsIndex()
@@ -209,7 +369,7 @@ public sealed class KnowledgeBaseService
                 IsAnnouncement = true,
                 Page = 1,
                 Heading = $"Resmî Duyuru · {ann.DateDisplay}",
-                Text = annText.Length > 1800 ? annText[..1800] : annText
+                Text = annText.Length > 4000 ? annText[..4000] : annText
             });
         }
 
@@ -217,11 +377,31 @@ public sealed class KnowledgeBaseService
 
         _chunkTermFreqs.Clear();
         _chunkLengths.Clear();
+        _chunkNormTexts.Clear();
+        _chunkNormTitles.Clear();
+        _chunkNormHeads.Clear();
         _docFreq.Clear();
 
         long totalLen = 0;
+        foreach (var d in Documents)
+        {
+            var (lvl, w) = ComputeNormHierarchy(d.Category, d.Title, d.FileType, d.RelativePath);
+            d.NormLevel = lvl;
+            d.NormWeight = w;
+            if (string.IsNullOrWhiteSpace(d.ValidityStatus)) d.ValidityStatus = "Yürürlükte";
+        }
+
         foreach (var ch in Chunks)
         {
+            var (lvl, w) = ComputeNormHierarchy(ch.Category, ch.DocTitle, ch.FileType, ch.RelativePath);
+            ch.NormLevel = lvl;
+            ch.NormWeight = w;
+            if (string.IsNullOrWhiteSpace(ch.ValidityStatus)) ch.ValidityStatus = "Yürürlükte";
+
+            _chunkNormTexts.Add(NormalizeTr(ch.Text));
+            _chunkNormTitles.Add(NormalizeTr(ch.DocTitle));
+            _chunkNormHeads.Add(NormalizeTr(ch.Heading));
+
             var tf = new Dictionary<string, int>(StringComparer.Ordinal);
             var combined = $"{ch.DocTitle} {ch.Category} {ch.Heading} {ch.Text}";
             var tokens = TokenizeAndStem(combined, dropStopWords: false);
@@ -470,6 +650,16 @@ public sealed class KnowledgeBaseService
             if (queryTokens.Count == 0)
                 return new List<CitationDto>();
 
+            // Expand with domain-specific Student Affairs legal synonyms (0 MB local model)
+            foreach (var (trigger, expansions) in LegalSynonyms)
+            {
+                if (normQuery.Contains(trigger, StringComparison.Ordinal))
+                {
+                    foreach (var exp in expansions)
+                        queryTokens.AddRange(TokenizeAndStem(exp, dropStopWords: true));
+                }
+            }
+
             var uniqueQueryTerms = queryTokens.Distinct(StringComparer.Ordinal).ToList();
             var maddeMatch = Regex.Match(normQuery, @"madde\s+(\d+)");
             string? requestedMadde = maddeMatch.Success ? $"madde {maddeMatch.Groups[1].Value}" : null;
@@ -501,9 +691,9 @@ public sealed class KnowledgeBaseService
                 if (score <= 0) continue;
 
                 var ch = Chunks[i];
-                var normText = NormalizeTr(ch.Text);
-                var normTitle = NormalizeTr(ch.DocTitle);
-                var normHead = NormalizeTr(ch.Heading);
+                var normText = _chunkNormTexts[i];
+                var normTitle = _chunkNormTitles[i];
+                var normHead = _chunkNormHeads[i];
 
                 if (uniqueQueryTerms.Count > 1)
                 {
@@ -526,6 +716,10 @@ public sealed class KnowledgeBaseService
                 {
                     score *= 2.1;
                 }
+
+                // Apply Norm Hierarchy weight so Kanun/Yönetmelik/Yönerge outrank Summary/FAQ sheets!
+                double normBoost = 0.45 + (0.95 * ch.NormWeight);
+                score *= normBoost;
 
                 // Slight freshness boost for recent official announcements when query mentions duyuru/takvim/güncel
                 if (ch.IsAnnouncement && (normQuery.Contains("duyuru") || normQuery.Contains("sinav takvim") || normQuery.Contains("aciklandi") || normQuery.Contains("guncel")))
@@ -557,7 +751,11 @@ public sealed class KnowledgeBaseService
                     FileType = ch.FileType,
                     Page = ch.Page,
                     Heading = ch.Heading,
-                    Excerpt = ch.Text,
+                    Excerpt = ch.Text.Length > 480 ? ch.Text[..480] + "…" : ch.Text,
+                    FullText = ch.Text,
+                    NormLevel = ch.NormLevel,
+                    NormWeight = ch.NormWeight,
+                    ValidityStatus = ch.ValidityStatus,
                     RelativePath = ch.RelativePath,
                     SourceUrl = ch.SourceUrl,
                     IsUserAdded = ch.IsUserAdded,
