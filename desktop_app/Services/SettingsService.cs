@@ -16,7 +16,6 @@ public sealed class SettingsService
     public string AppDataDir { get; }
     public string UserSourcesDir { get; }
     public string SignaturesDir { get; }
-    public string ProfilesDir { get; }
     public string WebViewCacheDir { get; }
     private readonly string _settingsPath;
 
@@ -30,14 +29,12 @@ public sealed class SettingsService
         );
         UserSourcesDir = Path.Combine(AppDataDir, "UserSources");
         SignaturesDir = Path.Combine(AppDataDir, "Signatures");
-        ProfilesDir = Path.Combine(AppDataDir, "Oturumlar");
         WebViewCacheDir = Path.Combine(AppDataDir, "WebView2Cache");
         _settingsPath = Path.Combine(AppDataDir, "settings.json");
 
         Directory.CreateDirectory(AppDataDir);
         Directory.CreateDirectory(UserSourcesDir);
         Directory.CreateDirectory(SignaturesDir);
-        Directory.CreateDirectory(ProfilesDir);
         Directory.CreateDirectory(WebViewCacheDir);
 
         Current = Load();
@@ -77,9 +74,10 @@ public sealed class SettingsService
                         loaded.GithubRepo = BuildConfig.LockedGithubRepo;
                         mutated = true;
                     }
-                    loaded.Signatures ??= new List<EmailSignatureItem>();
                     loaded.StaffSignature ??= new StaffSignatureProfile();
                     loaded.SharedEncryptedApiKeyPool ??= new List<string>();
+                    if (string.IsNullOrWhiteSpace(loaded.PerfMode))
+                        loaded.PerfMode = "auto";
 
                     if (mutated) Save(loaded);
                     return loaded;
@@ -98,11 +96,12 @@ public sealed class SettingsService
 
     public void Save(AppSettings settings)
     {
-        // Always enforce locked GitHub repo
         settings.GithubRepo = BuildConfig.LockedGithubRepo;
         Current = settings;
         var json = JsonSerializer.Serialize(settings, JsonOpts);
-        File.WriteAllText(_settingsPath, json, new UTF8Encoding(false));
+        var tmpPath = _settingsPath + ".tmp";
+        File.WriteAllText(tmpPath, json, new UTF8Encoding(false));
+        File.Move(tmpPath, _settingsPath, overwrite: true);
     }
 
     // Personal API key (user-entered override, DPAPI encrypted)
@@ -166,9 +165,9 @@ public sealed class SettingsService
     /// </summary>
     public string GetApiKeyStatusLabel()
     {
-        if (HasPersonalApiKey()) return "🔒 Şifreli ve Güvende · Kişisel Anahtar Aktif";
-        if (HasSharedApiKey()) return "🔒 Şifreli ve Güvende · Kurumsal Ortak Anahtar Aktif";
-        return "Anahtar tanımlı değil (Çevrimdışı & Hazır Cevap Modu)";
+        if (HasPersonalApiKey()) return "Şifreli ve Güvende · Kişisel Anahtar Aktif";
+        if (HasSharedApiKey()) return "Şifreli ve Güvende · Kurumsal Ortak Anahtar Aktif";
+        return "Anahtar tanımlı değil (Çevrimdışı ve Hazır Cevap Modu)";
     }
 
     // Google OAuth 2.0 Tokens (DPAPI encrypted, never plaintext on disk)
@@ -202,6 +201,8 @@ public sealed class SettingsService
         Current.OAuthAccessTokenExpiresUtc = "";
         Current.OAuthUserEmail = "";
         Current.OAuthUserName = "";
+        Current.SharedEncryptedApiKey = "";
+        Current.SharedEncryptedApiKeyPool.Clear();
         Save(Current);
     }
 

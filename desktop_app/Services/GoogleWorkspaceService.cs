@@ -27,9 +27,22 @@ public sealed class GoogleWorkspaceService
     private const string DriveApiBase = "https://www.googleapis.com/drive/v3";
     private const string SheetsApiBase = "https://sheets.googleapis.com/v4/spreadsheets";
 
-    private static readonly HttpClient Http = new()
+    private const int MaxAttachmentDownloadBytes = 25 * 1024 * 1024;
+    private const int MaxInlineImageBytes = 3 * 1024 * 1024;
+
+    private static readonly HttpClient Http = new(new SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+    })
     {
         Timeout = TimeSpan.FromSeconds(30)
+    };
+
+    private static readonly HashSet<string> ReservedDosNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
     };
 
     private static readonly string[] Scopes =
@@ -130,19 +143,32 @@ public sealed class GoogleWorkspaceService
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeoutCts.CancelAfter(TimeSpan.FromMinutes(3));
 
-            var contextTask = listener.GetContextAsync();
-            var completed = await Task.WhenAny(contextTask, Task.Delay(Timeout.Infinite, timeoutCts.Token));
-            if (completed != contextTask)
-                return (false, "Oturum açma zaman aşımına uğradı (3 dakika). Lütfen tekrar deneyin.", "", "");
+            HttpListenerContext? httpCtx = null;
+            while (httpCtx == null)
+            {
+                var contextTask = listener.GetContextAsync();
+                var completed = await Task.WhenAny(contextTask, Task.Delay(Timeout.Infinite, timeoutCts.Token));
+                if (completed != contextTask)
+                    return (false, "Oturum açma zaman aşımına uğradı (3 dakika). Lütfen tekrar deneyin.", "", "");
 
-            var httpCtx = await contextTask;
+                var candidate = await contextTask;
+                var reqPath = candidate.Request.Url?.AbsolutePath ?? "/";
+                if (!reqPath.Equals("/", StringComparison.Ordinal))
+                {
+                    // Ignore browser /favicon.ico or probe requests without consuming the real OAuth callback
+                    candidate.Response.StatusCode = 204;
+                    candidate.Response.Close();
+                    continue;
+                }
+                httpCtx = candidate;
+            }
             var query = httpCtx.Request.QueryString;
             var returnedState = query["state"] ?? "";
             var code = query["code"] ?? "";
             var err = query["error"] ?? "";
 
             string htmlResp = string.IsNullOrEmpty(err) && !string.IsNullOrEmpty(code)
-                ? "<!doctype html><html lang='tr'><head><meta charset='utf-8'><title>FSMVÜ Oturum Açıldı</title></head><body style='font-family:Segoe UI,sans-serif;text-align:center;padding:48px;background:#f5f8fa;color:#02141C;'><h2 style='color:#006580;'>✓ FSMVÜ Kurumsal Oturumu Doğrulandı</h2><p>Bu sekmeyi kapatıp <b>FSMVÜ Mevzuat Asistanı</b> uygulamasına dönebilirsiniz.</p></body></html>"
+                ? "<!doctype html><html lang='tr'><head><meta charset='utf-8'><title>FSMVÜ Oturum Açıldı</title></head><body style='font-family:Segoe UI,sans-serif;text-align:center;padding:48px;background:#f4f5f7;color:#0b3540;'><h2 style='color:#0b3540;'>FSMVÜ Kurumsal Oturumu Doğrulandı</h2><p>Bu sekmeyi kapatıp <b>FSMVÜ Mevzuat Asistanı</b> uygulamasına dönebilirsiniz.</p></body></html>"
                 : $"<!doctype html><html lang='tr'><head><meta charset='utf-8'><title>Oturum İptal</title></head><body style='font-family:Segoe UI,sans-serif;text-align:center;padding:48px;color:#b42318;'><h2>Oturum Açılamadı</h2><p>{WebUtility.HtmlEncode(err)}</p></body></html>";
 
             var respBytes = Encoding.UTF8.GetBytes(htmlResp);
@@ -185,10 +211,20 @@ public sealed class GoogleWorkspaceService
             if (string.IsNullOrWhiteSpace(accessToken))
                 return (false, "Google erişim anahtarı döndürmedi.", "", "");
 
-            // Verify identity and strictly enforce @fsm.edu.tr domain
+            // Verify identity and strictly enforce @fsm.edu.tr domain (revoke rejected tokens immediately!)
             var (email, displayName) = await FetchUserInfoAsync(accessToken, ct);
             if (string.IsNullOrWhiteSpace(email) || !email.EndsWith("@" + BuildConfig.CorporateDomain, StringComparison.OrdinalIgnoreCase))
             {
+                var toRevoke = !string.IsNullOrWhiteSpace(refreshToken) ? refreshToken : accessToken;
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        await Http.PostAsync(GoogleRevokeEndpoint,
+                            new FormUrlEncodedContent(new Dictionary<string, string> { ["token"] = toRevoke }));
+                    }
+                    catch { }
+                });
                 return (false,
                     $"Yalnızca kurumsal @{BuildConfig.CorporateDomain} hesapları kabul edilir (seçilen hesap: {email}).",
                     "", "");
@@ -352,12 +388,24 @@ public sealed class GoogleWorkspaceService
                         _settings.Save(_settings.Current);
                     }
                 }
-                if (root.TryGetProperty("primary_model", out var pm) && !string.IsNullOrWhiteSpace(pm.GetString()))
+                // Preserve staff's custom model choice if already set; populate only if empty/default
+                if (string.IsNullOrWhiteSpace(_settings.Current.GeminiModel) &&
+                    root.TryGetProperty("primary_model", out var pm) && !string.IsNullOrWhiteSpace(pm.GetString()))
                     _settings.Current.GeminiModel = pm.GetString()!.Trim();
-                if (root.TryGetProperty("fallback_model", out var fm) && !string.IsNullOrWhiteSpace(fm.GetString()))
+                if (string.IsNullOrWhiteSpace(_settings.Current.FallbackGeminiModel) &&
+                    root.TryGetProperty("fallback_model", out var fm) && !string.IsNullOrWhiteSpace(fm.GetString()))
                     _settings.Current.FallbackGeminiModel = fm.GetString()!.Trim();
-                if (root.TryGetProperty("shared_notebooklm_url", out var nb) && !string.IsNullOrWhiteSpace(nb.GetString()))
-                    _settings.Current.NotebookUrl = nb.GetString()!.Trim();
+                if (root.TryGetProperty("shared_notebooklm_url", out var nb))
+                {
+                    var nbUrl = (nb.GetString() ?? "").Trim();
+                    if (Uri.TryCreate(nbUrl, UriKind.Absolute, out var nbu) &&
+                        nbu.Scheme == Uri.UriSchemeHttps &&
+                        (nbu.Host.Equals("notebooklm.google.com", StringComparison.OrdinalIgnoreCase) ||
+                         nbu.Host.Equals("notebook.google.com", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        _settings.Current.NotebookUrl = nbUrl;
+                    }
+                }
 
                 result.TeamConfigLoaded = true;
             }
@@ -390,12 +438,29 @@ public sealed class GoogleWorkspaceService
         }
         catch (Exception ex) { notes.Add($"hazır cevap uyarısı: {ex.Message}"); }
 
+        // D) takvim_2026_2027.json & aktif_takvim_uyarilari.json (7/24 calendar sync & alerts)
+        try
+        {
+            var calJson = await DownloadSharedDriveFileTextAsync(token, BuildConfig.DefaultSystemJsonFolderId, "takvim_2026_2027.json", ct);
+            if (!string.IsNullOrWhiteSpace(calJson))
+                result.CalendarLoaded = kb.ImportCalendarJson(calJson);
+        }
+        catch (Exception ex) { notes.Add($"takvim uyarısı: {ex.Message}"); }
+
+        try
+        {
+            var alertsJson = await DownloadSharedDriveFileTextAsync(token, BuildConfig.DefaultSystemJsonFolderId, "aktif_takvim_uyarilari.json", ct);
+            if (!string.IsNullOrWhiteSpace(alertsJson))
+                result.ActiveAlertsCount = kb.ImportCalendarAlertsJson(alertsJson);
+        }
+        catch (Exception ex) { notes.Add($"takvim uyarı bildirimi: {ex.Message}"); }
+
         result.SyncedAt = DateTime.Now.ToString("dd.MM.yyyy HH:mm");
         _settings.Current.SharedDriveLastSyncAt = result.SyncedAt;
         _settings.Save(_settings.Current);
 
-        result.Success = result.TeamConfigLoaded || result.AnnouncementsLoaded || result.FaqCacheLoaded || notes.Count == 0;
-        result.Message = $"Ortak Drive eşitlendi ({(result.TeamConfigLoaded ? "Kurum yapılandırması ✓, " : "")}{(result.AnnouncementsLoaded ? $"{result.AnnouncementsCount} duyuru ✓" : "Yerel önbellek aktif")}).";
+        result.Success = result.TeamConfigLoaded || result.AnnouncementsLoaded || result.FaqCacheLoaded || result.CalendarLoaded || notes.Count == 0;
+        result.Message = $"Ortak Drive eşitlendi ({(result.TeamConfigLoaded ? "Kurum yapılandırması güncel, " : "")}{(result.AnnouncementsLoaded ? $"{result.AnnouncementsCount} duyuru" : "Yerel önbellek aktif")}).";
         return result;
     }
 
@@ -434,6 +499,26 @@ public sealed class GoogleWorkspaceService
     // =========================================================================
     // 3. Gmail API v1: Inbox/Drafts/Sent + historyId Delta (404 Safe) + Base64Url Attachments + Group Guard
     // =========================================================================
+
+    /// <summary>
+    /// Ultra-lightweight 1-request inbox unread counter (GET /labels/INBOX) — replaces full 30-message fetches for badge updates!
+    /// </summary>
+    public async Task<(bool Ok, int UnreadCount)> GetInboxUnreadCountAsync(CancellationToken ct = default)
+    {
+        var token = await GetValidAccessTokenAsync(ct);
+        if (string.IsNullOrWhiteSpace(token)) return (false, 0);
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"{GmailApiBase}/labels/INBOX");
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            using var resp = await Http.SendAsync(req, ct);
+            if (!resp.IsSuccessStatusCode) return (false, 0);
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+            int unread = doc.RootElement.TryGetProperty("messagesUnread", out var mu) ? mu.GetInt32() : 0;
+            return (true, unread);
+        }
+        catch { return (false, 0); }
+    }
 
     public async Task<(bool Ok, string Message, List<EmailMessageDto> Messages, int UnreadCount)> FetchMessagesAsync(
         string folderKey = "inbox",
@@ -481,7 +566,7 @@ public sealed class GoogleWorkspaceService
             var locksTask = FetchActiveThreadLocksAsync(token, ct);
 
             // Fetch full messages with bounded parallelism (6 concurrent)
-            var sem = new SemaphoreSlim(6);
+            using var sem = new SemaphoreSlim(6);
             var tasks = ids.Select(async id =>
             {
                 await sem.WaitAsync(ct);
@@ -571,14 +656,19 @@ public sealed class GoogleWorkspaceService
 
         string bodyText = string.Join("\n", plainParts).Trim();
         string htmlBody = string.Join("\n", htmlParts).Trim();
+        if (!string.IsNullOrWhiteSpace(htmlBody))
+        {
+            htmlBody = await ResolveInlineCidImagesAsync(token, id, htmlBody, attachments, ct);
+            htmlBody = SanitizeIncomingMailHtml(htmlBody);
+        }
         if (string.IsNullOrWhiteSpace(bodyText) && !string.IsNullOrWhiteSpace(htmlBody))
             bodyText = StripHtmlToPlain(htmlBody);
         if (string.IsNullOrWhiteSpace(bodyText))
             bodyText = snippet;
 
-        // Rule 2c: Group Forward ("via Ogrenci Isleri") Hard Guard
+        // Rule 2c + D3: Group Forward ("via Ogrenci Isleri") AND Staff Forwarded ("Fwd:/İlt:") Recipient Hard Guard
         var (safeRecipient, isGroupFwd, groupWarning) = ResolveSafeReplyRecipient(
-            rawFrom, fromAddr, replyToAddr, origSenderAddr, bodyText);
+            rawFrom, fromAddr, replyToAddr, origSenderAddr, bodyText, subject);
 
         bool isSystemAlert = IsSystemSecurityNotification(fromName, fromAddr, subject);
         string category = ClassifySingleCategory(subject, bodyText, isSystemAlert);
@@ -619,6 +709,22 @@ public sealed class GoogleWorkspaceService
     {
         string mime = part.TryGetProperty("mimeType", out var mt) ? mt.GetString() ?? "" : "";
         string fileName = part.TryGetProperty("filename", out var fn) ? fn.GetString() ?? "" : "";
+        string contentId = "";
+        bool isInlineDisposition = false;
+
+        if (part.TryGetProperty("headers", out var hdrs) && hdrs.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var h in hdrs.EnumerateArray())
+            {
+                var hName = h.TryGetProperty("name", out var hn) ? hn.GetString() ?? "" : "";
+                var hVal = h.TryGetProperty("value", out var hv) ? hv.GetString() ?? "" : "";
+                if (hName.Equals("Content-ID", StringComparison.OrdinalIgnoreCase))
+                    contentId = hVal.Trim().Trim('<', '>');
+                else if (hName.Equals("Content-Disposition", StringComparison.OrdinalIgnoreCase) &&
+                         hVal.StartsWith("inline", StringComparison.OrdinalIgnoreCase))
+                    isInlineDisposition = true;
+            }
+        }
 
         if (part.TryGetProperty("body", out var body))
         {
@@ -626,20 +732,27 @@ public sealed class GoogleWorkspaceService
             long size = body.TryGetProperty("size", out var sz) ? sz.GetInt64() : 0;
             string data = body.TryGetProperty("data", out var dt) ? dt.GetString() ?? "" : "";
 
-            if (!string.IsNullOrWhiteSpace(fileName) && string.IsNullOrWhiteSpace(attId) && !string.IsNullOrWhiteSpace(data))
+            if ((!string.IsNullOrWhiteSpace(fileName) || !string.IsNullOrWhiteSpace(contentId)) &&
+                string.IsNullOrWhiteSpace(attId) && !string.IsNullOrWhiteSpace(data))
             {
                 attId = "inline:" + data;
             }
-            if (!string.IsNullOrWhiteSpace(fileName) && (!string.IsNullOrWhiteSpace(attId) || size > 0))
+            if ((!string.IsNullOrWhiteSpace(fileName) || !string.IsNullOrWhiteSpace(contentId)) &&
+                (!string.IsNullOrWhiteSpace(attId) || size > 0))
             {
+                var resolvedName = string.IsNullOrWhiteSpace(fileName)
+                    ? $"inline_{attachments.Count + 1}.png"
+                    : fileName;
                 attachments.Add(new EmailAttachmentDto
                 {
                     Index = attachments.Count,
                     AttachmentId = attId,
-                    FileName = fileName,
+                    FileName = resolvedName,
                     ContentType = mime,
-                    Extension = Path.GetExtension(fileName).ToLowerInvariant(),
-                    SizeBytes = size
+                    Extension = Path.GetExtension(resolvedName).ToLowerInvariant(),
+                    SizeBytes = size,
+                    IsInline = isInlineDisposition || !string.IsNullOrWhiteSpace(contentId),
+                    ContentId = contentId
                 });
             }
             else if (!string.IsNullOrWhiteSpace(data))
@@ -661,6 +774,82 @@ public sealed class GoogleWorkspaceService
             foreach (var child in children.EnumerateArray())
                 WalkGmailParts(child, plainParts, htmlParts, attachments);
         }
+    }
+
+    private async Task<string> ResolveInlineCidImagesAsync(
+        string token,
+        string messageId,
+        string htmlBody,
+        List<EmailAttachmentDto> attachments,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(htmlBody) || !htmlBody.Contains("cid:", StringComparison.OrdinalIgnoreCase))
+            return htmlBody;
+
+        var cidMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var inlineImgs = attachments
+            .Where(a => !string.IsNullOrWhiteSpace(a.ContentId) &&
+                        a.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase) &&
+                        !a.ContentType.Contains("svg", StringComparison.OrdinalIgnoreCase) &&
+                        a.SizeBytes <= MaxInlineImageBytes)
+            .Take(8)
+            .ToList();
+
+        foreach (var img in inlineImgs)
+        {
+            try
+            {
+                byte[]? bytes = null;
+                if (img.AttachmentId.StartsWith("inline:", StringComparison.Ordinal))
+                {
+                    bytes = DecodeBase64Url(img.AttachmentId["inline:".Length..]);
+                }
+                else if (!string.IsNullOrWhiteSpace(img.AttachmentId))
+                {
+                    var url = $"{GmailApiBase}/messages/{Uri.EscapeDataString(messageId)}/attachments/{Uri.EscapeDataString(img.AttachmentId)}";
+                    using var req = new HttpRequestMessage(HttpMethod.Get, url);
+                    req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                    using var resp = await Http.SendAsync(req, ct);
+                    if (resp.IsSuccessStatusCode)
+                    {
+                        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+                        var d = doc.RootElement.TryGetProperty("data", out var de) ? de.GetString() ?? "" : "";
+                        if (!string.IsNullOrEmpty(d)) bytes = DecodeBase64Url(d);
+                    }
+                }
+
+                if (bytes is { Length: > 0 and <= MaxInlineImageBytes })
+                {
+                    var safeMime = img.ContentType.Split(';')[0].Trim().ToLowerInvariant();
+                    if (safeMime is "image/jpeg" or "image/jpg" or "image/png" or "image/gif" or "image/webp")
+                    {
+                        cidMap[img.ContentId] = $"data:{safeMime};base64,{Convert.ToBase64String(bytes)}";
+                    }
+                }
+            }
+            catch { }
+        }
+
+        if (cidMap.Count == 0) return htmlBody;
+
+        return Regex.Replace(
+            htmlBody,
+            @"cid:([^""'\s>]+)",
+            m =>
+            {
+                var cid = WebUtility.HtmlDecode(m.Groups[1].Value).Trim('<', '>');
+                return cidMap.TryGetValue(cid, out var dataUri) ? dataUri : m.Value;
+            },
+            RegexOptions.IgnoreCase);
+    }
+
+    private static string SanitizeIncomingMailHtml(string html)
+    {
+        if (string.IsNullOrWhiteSpace(html)) return "";
+        var s = Regex.Replace(html, @"<(script|iframe|object|embed|form|base|meta|link)\b[^>]*>[\s\S]*?</\1\s*>", "", RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"<(script|iframe|object|embed|form|base|meta|link)\b[^>]*\/?>", "", RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"\s+on[a-z0-9_\-]+\s*=\s*(?:""[^""]*""|'[^']*'|[^\s>]+)", "", RegexOptions.IgnoreCase);
+        return s;
     }
 
     /// <summary>
@@ -723,12 +912,27 @@ public sealed class GoogleWorkspaceService
                 uniquePrefix = ComputeSha256Hex(attachmentId)[..6];
             }
 
-            var safeName = Regex.Replace(Path.GetFileName(fileName), @"[<>:""/\\|?*]", "_");
+            if (bytes.Length > MaxAttachmentDownloadBytes)
+                return (false, "", "Güvenlik reddi: Ek dosya boyutu 25 MB sınırını aşıyor.");
+
+            var safeName = Regex.Replace(Path.GetFileName(fileName), @"[<>:""/\\|?*]", "_").Trim();
             if (string.IsNullOrWhiteSpace(safeName)) safeName = "ek_dosya.bin";
+            var stemNoExt = Path.GetFileNameWithoutExtension(safeName);
+            if (ReservedDosNames.Contains(stemNoExt))
+                safeName = "_" + safeName;
+
             var folder = Path.Combine(_attachmentsTempDir, Regex.Replace(messageId, @"[^a-zA-Z0-9_-]", ""));
             Directory.CreateDirectory(folder);
             var outPath = Path.Combine(folder, $"{uniquePrefix}_{safeName}");
             await File.WriteAllBytesAsync(outPath, bytes, ct);
+
+            // Write NTFS Mark-of-the-Web (ZoneId=3 Internet) so Office/Windows enforces Protected View on email attachments!
+            try
+            {
+                File.WriteAllText(outPath + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n", Encoding.ASCII);
+            }
+            catch { }
+
             return (true, outPath, $"{safeName} indirildi ({Math.Max(1, bytes.Length / 1024)} KB).");
         }
         catch (Exception ex)
@@ -738,23 +942,47 @@ public sealed class GoogleWorkspaceService
     }
 
     /// <summary>
-    /// Rule 2c: Group Forward ("via Ogrenci Isleri") Recipient Hard Guard.
-    /// Never allows drafting a reply to ogrenci@fsm.edu.tr / oidb@fsm.edu.tr group list!
+    /// Rule 2c + D3: Group Forward ("via Ogrenci Isleri") AND Staff Forwarded ("Fwd:/İlt:") Recipient Hard Guard.
+    /// Never allows drafting a reply to ogrenci@fsm.edu.tr / oidb@fsm.edu.tr group list, and resolves the real student address on forwarded unit mails!
     /// </summary>
     public static (string SafeRecipient, bool IsGroupForwarded, string Warning) ResolveSafeReplyRecipient(
         string rawFromHeader,
         string fromAddress,
         string replyToAddress,
         string originalSenderAddress,
-        string bodyText)
+        string bodyText,
+        string subject = "")
     {
         bool looksGroup = rawFromHeader.Contains(" via ", StringComparison.OrdinalIgnoreCase) ||
                           BlockedGroupAddresses.Contains(fromAddress);
+
+        bool looksForwarded = Regex.IsMatch(subject ?? "", @"^\s*(?:fwd|fw|ilt|İlt)\s*:", RegexOptions.IgnoreCase) ||
+                              (bodyText ?? "").Contains("Forwarded message", StringComparison.OrdinalIgnoreCase) ||
+                              (bodyText ?? "").Contains("İletilen ileti", StringComparison.OrdinalIgnoreCase);
 
         bool IsValidDirect(string addr) =>
             !string.IsNullOrWhiteSpace(addr) &&
             addr.Contains('@') &&
             !BlockedGroupAddresses.Contains(addr.Trim());
+
+        if (!looksGroup && looksForwarded)
+        {
+            // When unit/staff forwards a student's email ("Fwd: ..."), prefer the @stu.fsm.edu.tr address inside the forwarded body!
+            var stuFwd = Regex.Match(bodyText ?? "", @"\b[A-Za-z0-9._%+\-]+@stu\.fsm\.edu\.tr\b", RegexOptions.IgnoreCase);
+            if (stuFwd.Success && !stuFwd.Value.Equals(fromAddress, StringComparison.OrdinalIgnoreCase))
+            {
+                return (stuFwd.Value, true,
+                    $"İletilen Öğrenci Postası: Bu ileti birim/personel tarafından yönlendirilmiş. Yanıt alıcısı otomatik olarak gerçek öğrenci adresi ({stuFwd.Value}) seçildi.");
+            }
+            var fwdFrom = Regex.Match(bodyText ?? "", @"(?im)(?:Gönderen|Kimden|From)\s*:\s*[^<\r\n]*<([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})>");
+            if (fwdFrom.Success && IsValidDirect(fwdFrom.Groups[1].Value) &&
+                !fwdFrom.Groups[1].Value.Equals(fromAddress, StringComparison.OrdinalIgnoreCase))
+            {
+                var realAddr = fwdFrom.Groups[1].Value.Trim();
+                return (realAddr, true,
+                    $"İletilen Posta Koruması: Yanıt alıcısı ileten adres yerine özgün gönderen ({realAddr}) olarak seçildi.");
+            }
+        }
 
         if (!looksGroup && IsValidDirect(fromAddress))
             return (fromAddress.Trim(), false, "");
@@ -764,20 +992,19 @@ public sealed class GoogleWorkspaceService
         if (IsValidDirect(replyToAddress))
         {
             return (replyToAddress.Trim(), true,
-                $"🛡️ Grup Koruması Aktif: Bu ileti grup yönlendirmesiyle geldi. Yanıt alıcısı grup listesi yerine gerçek gönderen ({replyToAddress.Trim()}) olarak kilitlendi.");
+                $"Grup Koruması Aktif: Bu ileti grup yönlendirmesiyle geldi. Yanıt alıcısı grup listesi yerine gerçek gönderen ({replyToAddress.Trim()}) olarak kilitlendi.");
         }
         if (IsValidDirect(originalSenderAddress))
         {
             return (originalSenderAddress.Trim(), true,
-                $"🛡️ Grup Koruması Aktif: Yanıt alıcısı grup listesi yerine gerçek gönderen ({originalSenderAddress.Trim()}) olarak kilitlendi.");
+                $"Grup Koruması Aktif: Yanıt alıcısı grup listesi yerine gerçek gönderen ({originalSenderAddress.Trim()}) olarak kilitlendi.");
         }
 
-        // Extract student @stu.fsm.edu.tr address from body
         var stuMatch = Regex.Match(bodyText ?? "", @"\b[A-Za-z0-9._%+\-]+@stu\.fsm\.edu\.tr\b", RegexOptions.IgnoreCase);
         if (stuMatch.Success)
         {
             return (stuMatch.Value, true,
-                $"🛡️ Grup Koruması Aktif: Grup listesine toplu yanıt engellendi; ileti içindeki öğrenci adresi ({stuMatch.Value}) alıcı seçildi.");
+                $"Grup Koruması Aktif: Grup listesine toplu yanıt engellendi; ileti içindeki öğrenci adresi ({stuMatch.Value}) alıcı seçildi.");
         }
 
         var anyEmail = Regex.Matches(bodyText ?? "", @"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b")
@@ -787,11 +1014,11 @@ public sealed class GoogleWorkspaceService
         if (!string.IsNullOrWhiteSpace(anyEmail))
         {
             return (anyEmail, true,
-                $"🛡️ Grup Koruması Aktif: Grup listesine toplu yanıt engellendi; gerçek alıcı ({anyEmail}) seçildi.");
+                $"Grup Koruması Aktif: Grup listesine toplu yanıt engellendi; gerçek alıcı ({anyEmail}) seçildi.");
         }
 
         return ("", true,
-            "⛔ Grup Koruması: Bu ileti 'ogrenci@fsm.edu.tr' grubundan yönlendirilmiş ancak gerçek öğrenci e-postası başlıklarda bulunamadı. Taslak alıcı boş bırakılarak grup listesine yanlış gönderim engellendi.");
+            "Grup Koruması: Bu ileti birim grubundan yönlendirilmiş ancak gerçek öğrenci e-postası başlıklarda bulunamadı. Taslak alıcı boş bırakılarak grup listesine yanlış gönderim engellendi.");
     }
 
     /// <summary>
@@ -841,7 +1068,7 @@ public sealed class GoogleWorkspaceService
                     return new GmailDraftCreatedDto
                     {
                         Success = false,
-                        Message = $"⛔ Grup Koruması: '{mb.Address}' birim grup adresidir; toplu yanıt riskini önlemek için bu adrese taslak oluşturulamaz. Lütfen öğrencinin kişisel/@stu.fsm.edu.tr adresini girin."
+                        Message = $"Grup Koruması: '{mb.Address}' birim grup adresidir; toplu yanıt riskini önlemek için bu adrese taslak oluşturulamaz. Lütfen öğrencinin kişisel/@stu.fsm.edu.tr adresini girin."
                     };
                 }
             }
@@ -955,20 +1182,26 @@ public sealed class GoogleWorkspaceService
         var token = _pollCts.Token;
         _ = Task.Run(async () =>
         {
+            int delaySeconds = 15;
             while (!token.IsCancellationRequested)
             {
                 try
                 {
-                    await Task.Delay(TimeSpan.FromSeconds(15), token);
+                    await Task.Delay(TimeSpan.FromSeconds(delaySeconds), token);
                     if (token.IsCancellationRequested || !IsConnected) break;
                     int added = await PollHistoryDeltaSafeAsync(token);
+                    delaySeconds = 15; // Reset backoff on success
                     if (added > 0)
                         NewMailDetected?.Invoke("Yeni e-posta geldi!", added);
                     else if (added < 0)
                         NewMailDetected?.Invoke("Gelen kutusu eşitlendi.", 1);
                 }
                 catch (OperationCanceledException) { break; }
-                catch { /* transient network hiccup - retry next tick */ }
+                catch
+                {
+                    // Exponential backoff on offline/network errors (15 -> 30 -> 60 -> 120s)
+                    delaySeconds = Math.Min(120, delaySeconds * 2);
+                }
             }
         }, token);
     }
@@ -1033,9 +1266,6 @@ public sealed class GoogleWorkspaceService
 
     private async Task FallbackResetHistoryIdViaMessagesListAsync(string accessToken, CancellationToken ct)
     {
-        using var listReq = new HttpRequestMessage(HttpMethod.Get, $"{GmailApiBase}/messages?labelIds=INBOX&maxResults=1");
-        listReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-        using var _ = await Http.SendAsync(listReq, ct);
         await RefreshCurrentHistoryIdAsync(accessToken, ct);
     }
 
@@ -1098,50 +1328,63 @@ public sealed class GoogleWorkspaceService
             if (string.IsNullOrWhiteSpace(accessToken)) return map;
 
             var tab = await ResolveLockSheetTabNameAsync(accessToken, ct);
-            var range = Uri.EscapeDataString($"'{tab}'!A1:F500");
+            var range = Uri.EscapeDataString($"'{tab}'!A:F");
             using var req = new HttpRequestMessage(HttpMethod.Get, $"{SheetsApiBase}/{BuildConfig.DefaultLockSheetId}/values/{range}");
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
 
-            using var resp = await Http.SendAsync(req, ct);
-            if (!resp.IsSuccessStatusCode) return map;
-
-            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
-            if (!doc.RootElement.TryGetProperty("values", out var rows) || rows.ValueKind != JsonValueKind.Array)
-                return map;
-
-            var nowUtc = DateTime.UtcNow;
-            bool firstRow = true;
-            foreach (var row in rows.EnumerateArray())
+            var resp = await Http.SendAsync(req, ct);
+            if (resp.StatusCode == HttpStatusCode.BadRequest)
             {
-                if (firstRow)
+                resp.Dispose();
+                _resolvedLockSheetTab = "";
+                tab = await ResolveLockSheetTabNameAsync(accessToken, ct);
+                range = Uri.EscapeDataString($"'{tab}'!A:F");
+                using var retryReq = new HttpRequestMessage(HttpMethod.Get, $"{SheetsApiBase}/{BuildConfig.DefaultLockSheetId}/values/{range}");
+                retryReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+                resp = await Http.SendAsync(retryReq, ct);
+            }
+            using (resp)
+            {
+                if (!resp.IsSuccessStatusCode) return map;
+
+                using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+                if (!doc.RootElement.TryGetProperty("values", out var rows) || rows.ValueKind != JsonValueKind.Array)
+                    return map;
+
+                var nowUtc = DateTime.UtcNow;
+                bool firstRow = true;
+                foreach (var row in rows.EnumerateArray())
                 {
-                    firstRow = false;
-                    var firstCell = row.GetArrayLength() > 0 ? row[0].GetString() ?? "" : "";
-                    if (firstCell.Equals("thread_id_hash", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (firstRow)
+                    {
+                        firstRow = false;
+                        var firstCell = row.GetArrayLength() > 0 ? row[0].GetString() ?? "" : "";
+                        if (firstCell.Equals("thread_id_hash", StringComparison.OrdinalIgnoreCase)) continue;
+                    }
+                    string Cell(int i) => i < row.GetArrayLength() ? (row[i].GetString() ?? "").Trim() : "";
+                    var hash = Cell(0);
+                    var status = Cell(1).ToUpperInvariant();
+                    var staffName = Cell(2);
+                    var staffEmail = Cell(3);
+                    var updatedAt = Cell(4);
+                    var expiresAt = Cell(5);
+
+                    if (string.IsNullOrWhiteSpace(hash) || status == "RELEASED") continue;
+                    if (status == "LOCKED" && DateTime.TryParse(expiresAt, null, DateTimeStyles.RoundtripKind, out var expDt) && expDt < nowUtc)
+                        continue;
+                    if (status == "DRAFTED" && DateTime.TryParse(updatedAt, null, DateTimeStyles.RoundtripKind, out var updDt) && (nowUtc - updDt).TotalDays > 7)
+                        continue;
+
+                    map[hash] = new StaffThreadLockDto
+                    {
+                        ThreadIdHash = hash,
+                        Status = status,
+                        StaffName = staffName,
+                        StaffEmail = staffEmail,
+                        UpdatedAt = updatedAt,
+                        ExpiresAt = expiresAt
+                    };
                 }
-                string Cell(int i) => i < row.GetArrayLength() ? (row[i].GetString() ?? "").Trim() : "";
-                var hash = Cell(0);
-                var status = Cell(1).ToUpperInvariant();
-                var staffName = Cell(2);
-                var staffEmail = Cell(3);
-                var updatedAt = Cell(4);
-                var expiresAt = Cell(5);
-
-                if (string.IsNullOrWhiteSpace(hash) || status == "RELEASED") continue;
-                if (status == "LOCKED" && DateTime.TryParse(expiresAt, null, DateTimeStyles.RoundtripKind, out var expDt) && expDt < nowUtc)
-                    continue;
-                if (status == "DRAFTED" && DateTime.TryParse(updatedAt, null, DateTimeStyles.RoundtripKind, out var updDt) && (nowUtc - updDt).TotalDays > 7)
-                    continue;
-
-                map[hash] = new StaffThreadLockDto
-                {
-                    ThreadIdHash = hash,
-                    Status = status,
-                    StaffName = staffName,
-                    StaffEmail = staffEmail,
-                    UpdatedAt = updatedAt,
-                    ExpiresAt = expiresAt
-                };
             }
         }
         catch { }
@@ -1179,17 +1422,31 @@ public sealed class GoogleWorkspaceService
             };
 
             var tab = await ResolveLockSheetTabNameAsync(token, ct);
-            var readRange = Uri.EscapeDataString($"'{tab}'!A1:F500");
+            var readRange = Uri.EscapeDataString($"'{tab}'!A:F");
             using var getReq = new HttpRequestMessage(HttpMethod.Get, $"{SheetsApiBase}/{BuildConfig.DefaultLockSheetId}/values/{readRange}");
             getReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-            using var getResp = await Http.SendAsync(getReq, ct);
-            if (!getResp.IsSuccessStatusCode) return (false, false, "");
+            var getResp = await Http.SendAsync(getReq, ct);
+            if (getResp.StatusCode == HttpStatusCode.BadRequest)
+            {
+                getResp.Dispose();
+                _resolvedLockSheetTab = "";
+                tab = await ResolveLockSheetTabNameAsync(token, ct);
+                readRange = Uri.EscapeDataString($"'{tab}'!A:F");
+                using var retryGetReq = new HttpRequestMessage(HttpMethod.Get, $"{SheetsApiBase}/{BuildConfig.DefaultLockSheetId}/values/{readRange}");
+                retryGetReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                getResp = await Http.SendAsync(retryGetReq, ct);
+            }
+            if (!getResp.IsSuccessStatusCode)
+            {
+                getResp.Dispose();
+                return (false, false, "");
+            }
 
             int targetRowIndex = -1;
             int totalRows = 0;
-            bool hasHeader = false;
             var nowUtc = DateTime.UtcNow;
 
+            using (getResp)
             using (var doc = JsonDocument.Parse(await getResp.Content.ReadAsStringAsync(ct)))
             {
                 if (doc.RootElement.TryGetProperty("values", out var rows) && rows.ValueKind == JsonValueKind.Array)
@@ -1202,23 +1459,26 @@ public sealed class GoogleWorkspaceService
                         string Cell(int i) => i < row.GetArrayLength() ? (row[i].GetString() ?? "").Trim() : "";
                         var c0 = Cell(0);
                         if (idx == 1 && c0.Equals("thread_id_hash", StringComparison.OrdinalIgnoreCase))
-                        {
-                            hasHeader = true;
                             continue;
-                        }
                         if (c0.Equals(threadIdHash, StringComparison.OrdinalIgnoreCase))
                         {
                             targetRowIndex = idx;
                             var exStatus = Cell(1).ToUpperInvariant();
                             var exEmail = Cell(3).ToLowerInvariant();
                             var exExpStr = Cell(5);
-                            if (safeStatus == "LOCKED" && exStatus == "LOCKED" &&
-                                !string.IsNullOrEmpty(exEmail) && exEmail != staffEmail &&
-                                DateTime.TryParse(exExpStr, null, DateTimeStyles.RoundtripKind, out var exExp) &&
-                                exExp > nowUtc)
+                            bool activeOtherLock = exStatus == "LOCKED" &&
+                                                   !string.IsNullOrEmpty(exEmail) && exEmail != staffEmail &&
+                                                   DateTime.TryParse(exExpStr, null, DateTimeStyles.RoundtripKind, out var exExp) &&
+                                                   exExp > nowUtc;
+                            if (safeStatus == "LOCKED" && activeOtherLock)
                             {
                                 var byName = string.IsNullOrWhiteSpace(Cell(2)) ? exEmail : Cell(2);
                                 return (false, true, $"Bu e-posta şu an {byName} tarafından inceleniyor.");
+                            }
+                            if (safeStatus == "RELEASED" && activeOtherLock)
+                            {
+                                // D9: Never let Staff B release Staff A's active LOCKED row!
+                                return (false, true, "Başka bir personelin aktif kilidi serbest bırakılamaz.");
                             }
                             break;
                         }
@@ -1226,7 +1486,8 @@ public sealed class GoogleWorkspaceService
                 }
             }
 
-            if (totalRows == 0 || !hasHeader)
+            // Only initialize header row when sheet is completely empty (never overwrite existing row 1!)
+            if (totalRows == 0)
             {
                 var hdrRange = Uri.EscapeDataString($"'{tab}'!A1:F1");
                 var hdrPayload = JsonSerializer.Serialize(new
@@ -1237,7 +1498,6 @@ public sealed class GoogleWorkspaceService
                 hdrReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
                 hdrReq.Content = new StringContent(hdrPayload, Encoding.UTF8, "application/json");
                 using var _ = await Http.SendAsync(hdrReq, ct);
-                if (totalRows == 0) totalRows = 1;
             }
 
             var nowIso = nowUtc.ToString("O");
@@ -1314,11 +1574,7 @@ public sealed class GoogleWorkspaceService
             return BuildParametricCorporateHtmlSignature(prof, logoSrc);
         }
 
-        var sig = _settings.Current.Signatures.FirstOrDefault(s => s.Id == _settings.Current.DefaultSignatureId)
-                  ?? _settings.Current.Signatures.FirstOrDefault();
-        if (sig == null) return "";
-        if (!string.IsNullOrWhiteSpace(sig.HtmlBody)) return sig.HtmlBody;
-        return ConvertPlainToSafeHtml(sig.TextBody);
+        return "";
     }
 
     public string ResolveEffectiveSignaturePlain()
@@ -1329,9 +1585,7 @@ public sealed class GoogleWorkspaceService
             var ext = string.IsNullOrWhiteSpace(prof.Extension) ? "" : $" (Dahili: {prof.Extension})";
             return $"{prof.FullName}\n{prof.Title}\nFatih Sultan Mehmet Vakıf Üniversitesi — {prof.Department}\n{prof.Campus} · Tel: {prof.Phone}{ext}\n{prof.Email} | ogrenci.fsm.edu.tr";
         }
-        var sig = _settings.Current.Signatures.FirstOrDefault(s => s.Id == _settings.Current.DefaultSignatureId)
-                  ?? _settings.Current.Signatures.FirstOrDefault();
-        return sig?.TextBody ?? "";
+        return "";
     }
 
     public static string BuildParametricCorporateHtmlSignature(StaffSignatureProfile p, string? logoImgSrc = null)
@@ -1350,14 +1604,14 @@ public sealed class GoogleWorkspaceService
     <td style=""padding-right:14px;vertical-align:middle;"">
       <img src=""{resolvedLogo}"" alt=""FSMVÜ"" width=""56"" height=""56"" style=""display:block;border:0;width:56px;height:56px;"" />
     </td>
-    <td style=""border-left:3px solid #006580;padding-left:14px;vertical-align:middle;"">
-      <div style=""font-size:15px;font-weight:700;color:#02141C;margin-bottom:2px;"">{name}</div>
-      <div style=""font-size:13px;font-weight:600;color:#006580;margin-bottom:5px;"">{title}</div>
-      <div style=""font-size:12px;font-weight:600;color:#004E63;"">Fatih Sultan Mehmet Vakıf Üniversitesi · {dept}</div>
+    <td style=""border-left:3px solid #0B3540;padding-left:14px;vertical-align:middle;"">
+      <div style=""font-size:15px;font-weight:700;color:#0B3540;margin-bottom:2px;"">{name}</div>
+      <div style=""font-size:13px;font-weight:600;color:#0F4C5C;margin-bottom:5px;"">{title}</div>
+      <div style=""font-size:12px;font-weight:600;color:#1E293B;"">Fatih Sultan Mehmet Vakıf Üniversitesi · {dept}</div>
       <div style=""font-size:12px;color:#475467;margin-top:3px;"">{campus} · Tel: {phone}{ext}</div>
       <div style=""font-size:12px;margin-top:3px;"">
-        {(string.IsNullOrEmpty(email) ? "" : $@"<a href=""mailto:{email}"" style=""color:#006580;text-decoration:none;"">{email}</a> · ")}
-        <a href=""https://ogrenci.fsm.edu.tr"" style=""color:#006580;text-decoration:none;"">ogrenci.fsm.edu.tr</a>
+        {(string.IsNullOrEmpty(email) ? "" : $@"<a href=""mailto:{email}"" style=""color:#0F4C5C;text-decoration:none;"">{email}</a> · ")}
+        <a href=""https://ogrenci.fsm.edu.tr"" style=""color:#0F4C5C;text-decoration:none;"">ogrenci.fsm.edu.tr</a>
       </div>
     </td>
   </tr>

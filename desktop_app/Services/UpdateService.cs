@@ -16,9 +16,13 @@ namespace FsmvuMevzuatAsistani.Services;
 /// </summary>
 public sealed class UpdateService
 {
-    public const string DefaultRepo = BuildConfig.LockedGithubRepo;
+    private const long MaxInstallerBytes = 300L * 1024 * 1024;
 
-    private static readonly HttpClient Http = new(new HttpClientHandler { AllowAutoRedirect = false })
+    private static readonly HttpClient Http = new(new SocketsHttpHandler
+    {
+        AllowAutoRedirect = false,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+    })
     {
         Timeout = TimeSpan.FromMinutes(10)
     };
@@ -181,7 +185,8 @@ public sealed class UpdateService
             result.SizeBytes = manifest.SizeBytes;
             result.ReleaseDate = manifest.ReleaseDate ?? "";
             result.ReleaseNotes = manifest.ReleaseNotes ?? "";
-            if (!string.IsNullOrWhiteSpace(manifest.ReleasePageUrl))
+            if (!string.IsNullOrWhiteSpace(manifest.ReleasePageUrl) &&
+                IsAllowedGithubUrl(manifest.ReleasePageUrl, requireRepoPath: true))
                 result.ReleasePageUrl = manifest.ReleasePageUrl;
 
             bool newer = IsUpdateAvailable(
@@ -194,11 +199,11 @@ public sealed class UpdateService
             if (newer && !sigValid)
             {
                 result.HasUpdate = false;
-                result.Message = "⛔ Güvenlik Uyarısı: Güncelleme paketinin dijital imzası doğrulanamadı. İşlem engellendi.";
+                result.Message = "Güvenlik Uyarısı: Güncelleme paketinin dijital imzası doğrulanamadı. İşlem engellendi.";
                 return result;
             }
 
-            result.HasUpdate = newer && sigValid && !string.IsNullOrWhiteSpace(result.DownloadUrl) && IsAllowedGithubUrl(result.DownloadUrl, requireRepoPath: true);
+            result.HasUpdate = newer && sigValid && !string.IsNullOrWhiteSpace(result.DownloadUrl) && IsAllowedGithubUrl(result.DownloadUrl, requireRepoPath: true, requireReleaseDownloadPath: true);
             if (result.HasUpdate)
             {
                 lock (_checkLock) { _lastVerifiedUpdate = result; }
@@ -225,14 +230,19 @@ public sealed class UpdateService
                h.EndsWith(".githubusercontent.com", StringComparison.Ordinal);
     }
 
-    private static bool IsAllowedGithubUrl(string url, bool requireRepoPath)
+    private static bool IsAllowedGithubUrl(string url, bool requireRepoPath, bool requireReleaseDownloadPath = false)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
         if (uri.Scheme != Uri.UriSchemeHttps) return false;
         if (!IsAllowedGithubHost(uri.Host)) return false;
-        if (requireRepoPath && uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase))
+        if (requireRepoPath)
         {
-            return uri.AbsolutePath.StartsWith($"/{BuildConfig.LockedGithubRepo}/", StringComparison.OrdinalIgnoreCase);
+            if (!uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase))
+                return false;
+            var expectedPrefix = requireReleaseDownloadPath
+                ? $"/{BuildConfig.LockedGithubRepo}/releases/download/"
+                : $"/{BuildConfig.LockedGithubRepo}/";
+            return uri.AbsolutePath.StartsWith(expectedPrefix, StringComparison.OrdinalIgnoreCase);
         }
         return true;
     }
@@ -289,11 +299,11 @@ public sealed class UpdateService
 
         // 1. Mandatory pre-download Ed25519 signature check!
         if (!VerifyEd25519Signature(version, buildTimestamp, expectedSha256, signatureEd25519))
-            return (false, "⛔ Güvenlik Reddi: Dijital imzası doğrulanamayan güncelleme indirilemez.");
+            return (false, "Güvenlik Reddi: Dijital imzası doğrulanamayan güncelleme indirilemez.");
 
-        // 2. Strict GitHub host + locked repo path enforcement
-        if (!IsAllowedGithubUrl(downloadUrl, requireRepoPath: true))
-            return (false, "⛔ Güvenlik Reddi: Güncelleme adresi kurumsal kilitli depoya ait değil.");
+        // 2. Strict GitHub host + locked repo release download path enforcement
+        if (!IsAllowedGithubUrl(downloadUrl, requireRepoPath: true, requireReleaseDownloadPath: true))
+            return (false, "Güvenlik Reddi: Güncelleme adresi kurumsal kilitli depoya ait değil.");
 
         var stageDir = Path.Combine(_settings.AppDataDir, "UpdateStaging");
         Directory.CreateDirectory(stageDir);
@@ -308,6 +318,9 @@ public sealed class UpdateService
             resp.EnsureSuccessStatusCode();
 
             long totalBytes = resp.Content.Headers.ContentLength ?? 0;
+            if (totalBytes > MaxInstallerBytes)
+                return (false, "Güvenlik Reddi: Güncelleme paketi 300 MB üst sınırını aşıyor.");
+
             await using var netStream = await resp.Content.ReadAsStreamAsync(ct);
             await using (var fs = new FileStream(setupPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true))
             {
@@ -319,8 +332,10 @@ public sealed class UpdateService
                 {
                     int read = await netStream.ReadAsync(buffer, ct);
                     if (read == 0) break;
-                    await fs.WriteAsync(buffer.AsMemory(0, read), ct);
                     readTotal += read;
+                    if (readTotal > MaxInstallerBytes)
+                        throw new InvalidOperationException("İndirilen güncelleme 300 MB güvenlik sınırını aştı.");
+                    await fs.WriteAsync(buffer.AsMemory(0, read), ct);
 
                     int pct = totalBytes > 0 ? (int)Math.Min(98, (readTotal * 100L) / totalBytes) : 50;
                     if (pct != lastReportedPct)
@@ -340,16 +355,16 @@ public sealed class UpdateService
             if (!actualHash.Equals(expectedSha256.Trim(), StringComparison.OrdinalIgnoreCase))
             {
                 try { File.Delete(setupPath); } catch { }
-                return (false, "⛔ Güvenlik doğrulaması başarısız! İndirilen dosya bozuk olabilir, kurulum iptal edildi.");
+                return (false, "Güvenlik doğrulaması başarısız! İndirilen dosya bozuk olabilir, kurulum iptal edildi.");
             }
 
             if (!VerifyEd25519Signature(version, buildTimestamp, actualHash, signatureEd25519))
             {
                 try { File.Delete(setupPath); } catch { }
-                return (false, "⛔ Dijital imza doğrulanamadı! Kurulum güvenlik gerekçesiyle durduruldu.");
+                return (false, "Dijital imza doğrulanamadı! Kurulum güvenlik gerekçesiyle durduruldu.");
             }
 
-            onProgress(100, fileMb, fileMb, "Doğrulandı ✓ Kurulum başlatılıyor...");
+            onProgress(100, fileMb, fileMb, "Doğrulandı. Kurulum başlatılıyor...");
 
             Process.Start(new ProcessStartInfo
             {

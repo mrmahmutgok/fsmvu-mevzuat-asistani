@@ -41,3 +41,8 @@ BILGILER.txt
 *.pem
 *.key
 *.pfx
+*.p12
+OcrTemp/
+UpdateStaging/
+MailAttachments/
+WebView2Cache/

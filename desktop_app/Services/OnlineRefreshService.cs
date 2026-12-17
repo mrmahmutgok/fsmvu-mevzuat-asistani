@@ -12,7 +12,13 @@ namespace FsmvuMevzuatAsistani.Services;
 /// </summary>
 public sealed class OnlineRefreshService
 {
-    private static readonly HttpClient Http = new()
+    private const int MaxDownloadBytes = 25 * 1024 * 1024;
+
+    private static readonly HttpClient Http = new(new SocketsHttpHandler
+    {
+        AllowAutoRedirect = false,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+    })
     {
         Timeout = TimeSpan.FromSeconds(30)
     };
@@ -51,11 +57,23 @@ public sealed class OnlineRefreshService
 
         try
         {
-            using var resp = await Http.GetAsync(uri, ct);
+            using var resp = await GetWithSafeRedirectsAsync(uri, ct);
+            if (resp is null)
+            {
+                result.Success = false;
+                result.Warnings.Add("Güvenlik reddi: Yönlendirme hedefi doğrulanamadı veya yerel ağa işaret ediyor.");
+                return result;
+            }
             resp.EnsureSuccessStatusCode();
 
             var contentType = resp.Content.Headers.ContentType?.MediaType ?? "";
-            var bytes = await resp.Content.ReadAsByteArrayAsync(ct);
+            var bytes = await ReadBoundedBytesAsync(resp.Content, MaxDownloadBytes, ct);
+            if (bytes is null)
+            {
+                result.Success = false;
+                result.Warnings.Add("Belge boyutu 25 MB güvenlik sınırını aşıyor.");
+                return result;
+            }
 
             string ext;
             byte[] fileBytes = bytes;
@@ -72,15 +90,28 @@ public sealed class OnlineRefreshService
             }
             else if (contentType.Contains("html", StringComparison.OrdinalIgnoreCase))
             {
-                // Check if FSMVU page embeds an official PDF inside an <iframe>
+                // Check if FSMVU page embeds an official PDF inside an <iframe> (SSRF-validated!)
                 var html = System.Text.Encoding.UTF8.GetString(bytes);
                 var iframePdf = Regex.Match(html, @"<iframe[^>]+src=[""']([^""']+\.pdf[^""']*)[""']", RegexOptions.IgnoreCase);
-                if (iframePdf.Success)
+                if (iframePdf.Success && Uri.TryCreate(uri, iframePdf.Groups[1].Value, out var pdfUri) &&
+                    (pdfUri.Scheme == Uri.UriSchemeHttp || pdfUri.Scheme == Uri.UriSchemeHttps))
                 {
-                    var pdfUrl = new Uri(uri, iframePdf.Groups[1].Value).ToString();
-                    using var pdfResp = await Http.GetAsync(pdfUrl, ct);
+                    using var pdfResp = await GetWithSafeRedirectsAsync(pdfUri, ct);
+                    if (pdfResp is null)
+                    {
+                        result.Success = false;
+                        result.Warnings.Add("Güvenlik reddi: Gömülü PDF bağlantısı yerel ağa veya izinsiz adrese işaret ediyor.");
+                        return result;
+                    }
                     pdfResp.EnsureSuccessStatusCode();
-                    fileBytes = await pdfResp.Content.ReadAsByteArrayAsync(ct);
+                    var pdfBytes = await ReadBoundedBytesAsync(pdfResp.Content, MaxDownloadBytes, ct);
+                    if (pdfBytes is null)
+                    {
+                        result.Success = false;
+                        result.Warnings.Add("Gömülü PDF dosyası 25 MB sınırını aşıyor.");
+                        return result;
+                    }
+                    fileBytes = pdfBytes;
                     ext = ".pdf";
                 }
                 else
@@ -96,7 +127,7 @@ public sealed class OnlineRefreshService
                 ext = ".txt";
             }
 
-            var tempPath = Path.Combine(Path.GetTempPath(), $"{SanitizeStem(fileStem)}{ext}");
+            var tempPath = Path.Combine(Path.GetTempPath(), $"{SanitizeStem(fileStem)}_{Guid.NewGuid():N}{ext}");
             await File.WriteAllBytesAsync(tempPath, fileBytes, ct);
             try
             {
@@ -115,31 +146,88 @@ public sealed class OnlineRefreshService
         }
     }
 
-    private static async Task<bool> IsPublicExternalHostAsync(string host)
+    private static async Task<HttpResponseMessage?> GetWithSafeRedirectsAsync(Uri initialUri, CancellationToken ct)
+    {
+        var current = initialUri;
+        for (int hops = 0; hops < 5; hops++)
+        {
+            if (current.Scheme != Uri.UriSchemeHttp && current.Scheme != Uri.UriSchemeHttps)
+                return null;
+            if (!await IsPublicExternalHostAsync(current.Host))
+                return null;
+
+            var resp = await Http.GetAsync(current, HttpCompletionOption.ResponseHeadersRead, ct);
+            int code = (int)resp.StatusCode;
+            if (code is 301 or 302 or 303 or 307 or 308 && resp.Headers.Location is not null)
+            {
+                var next = resp.Headers.Location.IsAbsoluteUri
+                    ? resp.Headers.Location
+                    : new Uri(current, resp.Headers.Location);
+                resp.Dispose();
+                current = next;
+                continue;
+            }
+            return resp;
+        }
+        return null;
+    }
+
+    private static async Task<byte[]?> ReadBoundedBytesAsync(HttpContent content, int maxBytes, CancellationToken ct)
+    {
+        if (content.Headers.ContentLength is > 0 && content.Headers.ContentLength.Value > maxBytes)
+            return null;
+        await using var stream = await content.ReadAsStreamAsync(ct);
+        using var ms = new MemoryStream();
+        var buf = new byte[81920];
+        int read;
+        while ((read = await stream.ReadAsync(buf, ct)) > 0)
+        {
+            if (ms.Length + read > maxBytes) return null;
+            ms.Write(buf, 0, read);
+        }
+        return ms.ToArray();
+    }
+
+    public static bool IsPublicIpAddress(IPAddress ip)
+    {
+        if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+        if (IPAddress.IsLoopback(ip) || ip.Equals(IPAddress.Any) || ip.Equals(IPAddress.IPv6Any))
+            return false;
+
+        if (ip.AddressFamily == AddressFamily.InterNetwork)
+        {
+            var b = ip.GetAddressBytes();
+            if (b[0] == 10 || b[0] == 127 || b[0] == 0 ||
+                (b[0] == 100 && b[1] >= 64 && b[1] <= 127) || // CGNAT 100.64.0.0/10
+                (b[0] == 172 && b[1] >= 16 && b[1] <= 31) ||
+                (b[0] == 192 && b[1] == 168) ||
+                (b[0] == 169 && b[1] == 254) ||
+                b[0] >= 224)
+                return false;
+            return true;
+        }
+
+        if (ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal || ip.IsIPv6UniqueLocal || ip.IsIPv6Multicast)
+            return false;
+        return true;
+    }
+
+    public static async Task<bool> IsPublicExternalHostAsync(string host)
     {
         if (string.IsNullOrWhiteSpace(host)) return false;
-        if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || host.EndsWith(".local", StringComparison.OrdinalIgnoreCase))
+        if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
+            host.EndsWith(".local", StringComparison.OrdinalIgnoreCase) ||
+            host.EndsWith(".internal", StringComparison.OrdinalIgnoreCase))
             return false;
+        if (IPAddress.TryParse(host.Trim('[', ']'), out var literalIp))
+            return IsPublicIpAddress(literalIp);
         try
         {
             var ips = await Dns.GetHostAddressesAsync(host);
             if (ips.Length == 0) return false;
             foreach (var ip in ips)
             {
-                if (IPAddress.IsLoopback(ip)) return false;
-                if (ip.AddressFamily == AddressFamily.InterNetwork)
-                {
-                    var b = ip.GetAddressBytes();
-                    if (b[0] == 10 || b[0] == 127 || b[0] == 0 ||
-                        (b[0] == 172 && b[1] >= 16 && b[1] <= 31) ||
-                        (b[0] == 192 && b[1] == 168) ||
-                        (b[0] == 169 && b[1] == 254))
-                        return false;
-                }
-                else if (ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal || ip.IsIPv6UniqueLocal)
-                {
-                    return false;
-                }
+                if (!IsPublicIpAddress(ip)) return false;
             }
             return true;
         }

@@ -5,7 +5,7 @@ echo ========================================================================
 echo   FSMVÜ Öğrenci İşleri — Mevzuat Asistanı Tek Parça Setup EXE Derleyici
 echo ========================================================================
 echo.
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0desktop_app\installer\build_installer.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0desktop_app\installer\build_installer.ps1" %*
 if errorlevel 1 (
     echo.
     echo [HATA] Kurulum paketi olusturulurken bir sorun olustu.

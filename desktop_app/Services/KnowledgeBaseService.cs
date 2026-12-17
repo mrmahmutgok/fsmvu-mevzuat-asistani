@@ -159,18 +159,54 @@ public sealed class KnowledgeBaseService
                 _userCorpus = new CorpusBundle();
             }
 
-            var faqCachePath = FindDataFile("verified_faq_cache.json");
+            var localFaqCachePath = Path.Combine(_settings.AppDataDir, "verified_faq_cache.json");
+            var faqCachePath = File.Exists(localFaqCachePath) ? localFaqCachePath : FindDataFile("verified_faq_cache.json");
             if (faqCachePath is not null && File.Exists(faqCachePath))
             {
                 try
                 {
                     var fqJson = File.ReadAllText(faqCachePath, Encoding.UTF8);
                     VerifiedFaqs = JsonSerializer.Deserialize<List<VerifiedFaqItem>>(fqJson, JsonOpts) ?? new();
+                    RebuildFaqTokenIndexLocked();
                 }
                 catch { VerifiedFaqs = new(); }
             }
 
+            var localCalPath = Path.Combine(_settings.AppDataDir, "takvim_2026_2027.json");
+            if (File.Exists(localCalPath))
+            {
+                try
+                {
+                    var cal = JsonSerializer.Deserialize<CalendarData>(File.ReadAllText(localCalPath, Encoding.UTF8), JsonOpts);
+                    if (cal?.Events is { Count: > 0 }) Calendar = cal;
+                }
+                catch { }
+            }
+
+            var localAlertsPath = Path.Combine(_settings.AppDataDir, "aktif_takvim_uyarilari.json");
+            if (File.Exists(localAlertsPath))
+            {
+                try
+                {
+                    ActiveCalendarAlerts = JsonSerializer.Deserialize<CalendarAlertsPayload>(File.ReadAllText(localAlertsPath, Encoding.UTF8), JsonOpts) ?? new();
+                }
+                catch { }
+            }
+
             RebuildInMemoryIndexLocked();
+        }
+    }
+
+    public CalendarAlertsPayload ActiveCalendarAlerts { get; private set; } = new();
+    private readonly Dictionary<string, HashSet<string>> _faqTokenCache = new(StringComparer.Ordinal);
+
+    private void RebuildFaqTokenIndexLocked()
+    {
+        _faqTokenCache.Clear();
+        foreach (var item in VerifiedFaqs)
+        {
+            var key = item.Id ?? item.Question ?? "";
+            _faqTokenCache[key] = TokenizeAndStem(item.Question ?? "", dropStopWords: true).ToHashSet();
         }
     }
 
@@ -184,7 +220,69 @@ public sealed class KnowledgeBaseService
             lock (_syncLock)
             {
                 VerifiedFaqs = items;
+                RebuildFaqTokenIndexLocked();
+                try
+                {
+                    var dst = Path.Combine(_settings.AppDataDir, "verified_faq_cache.json");
+                    var tmp = dst + ".tmp";
+                    File.WriteAllText(tmp, json, new UTF8Encoding(false));
+                    File.Move(tmp, dst, overwrite: true);
+                }
+                catch { }
                 return VerifiedFaqs.Count;
+            }
+        }
+        catch { return 0; }
+    }
+
+    public bool ImportCalendarJson(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return false;
+        try
+        {
+            var cal = JsonSerializer.Deserialize<CalendarData>(json, JsonOpts);
+            if (cal?.Events is null || cal.Events.Count == 0) return false;
+            lock (_syncLock)
+            {
+                Calendar = cal;
+                try
+                {
+                    var dst = Path.Combine(_settings.AppDataDir, "takvim_2026_2027.json");
+                    var tmp = dst + ".tmp";
+                    File.WriteAllText(tmp, json, new UTF8Encoding(false));
+                    File.Move(tmp, dst, overwrite: true);
+                }
+                catch { }
+                return true;
+            }
+        }
+        catch { return false; }
+    }
+
+    public int ImportCalendarAlertsJson(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return 0;
+        try
+        {
+            var payload = JsonSerializer.Deserialize<CalendarAlertsPayload>(json, JsonOpts);
+            if (payload is null) return 0;
+            // Filter strictly non-past alerts
+            var todayIso = DateTime.Today.ToString("yyyy-MM-dd");
+            payload.Alerts = (payload.Alerts ?? new())
+                .Where(a => a != null && a.BusinessDaysLeft >= 0 && string.CompareOrdinal(a.StartDate ?? "", todayIso) >= 0)
+                .ToList();
+            lock (_syncLock)
+            {
+                ActiveCalendarAlerts = payload;
+                try
+                {
+                    var dst = Path.Combine(_settings.AppDataDir, "aktif_takvim_uyarilari.json");
+                    var tmp = dst + ".tmp";
+                    File.WriteAllText(tmp, JsonSerializer.Serialize(payload, JsonOpts), new UTF8Encoding(false));
+                    File.Move(tmp, dst, overwrite: true);
+                }
+                catch { }
+                return payload.Alerts.Count;
             }
         }
         catch { return 0; }
@@ -245,7 +343,12 @@ public sealed class KnowledgeBaseService
                     }
                 }
 
-                var itemTokens = TokenizeAndStem(item.Question, dropStopWords: true).Distinct().ToHashSet();
+                var faqKey = item.Id ?? item.Question ?? "";
+                if (!_faqTokenCache.TryGetValue(faqKey, out var itemTokens))
+                {
+                    itemTokens = TokenizeAndStem(item.Question ?? "", dropStopWords: true).ToHashSet();
+                    _faqTokenCache[faqKey] = itemTokens;
+                }
                 int overlap = qTokens.Count(t => itemTokens.Contains(t));
                 double jaccard = (double)overlap / Math.Max(1, qTokens.Count + itemTokens.Count - overlap);
                 score += jaccard * 6.0;
@@ -325,13 +428,14 @@ public sealed class KnowledgeBaseService
     {
         var annItems = _announcements.Cache.Items;
 
-        Documents = new List<DocumentEntry>(_officialCorpus.Documents.Count + _userCorpus.Documents.Count + annItems.Count);
-        Documents.AddRange(_officialCorpus.Documents);
-        Documents.AddRange(_userCorpus.Documents);
+        // Build local collections first, then publish atomically to prevent Collection-was-modified races!
+        var newDocs = new List<DocumentEntry>(_officialCorpus.Documents.Count + _userCorpus.Documents.Count + annItems.Count);
+        newDocs.AddRange(_officialCorpus.Documents);
+        newDocs.AddRange(_userCorpus.Documents);
 
-        Chunks = new List<TextChunk>(_officialCorpus.Chunks.Count + _userCorpus.Chunks.Count + annItems.Count * 2);
-        Chunks.AddRange(_officialCorpus.Chunks);
-        Chunks.AddRange(_userCorpus.Chunks);
+        var newChunks = new List<TextChunk>(_officialCorpus.Chunks.Count + _userCorpus.Chunks.Count + annItems.Count * 2);
+        newChunks.AddRange(_officialCorpus.Chunks);
+        newChunks.AddRange(_userCorpus.Chunks);
 
         // Index live university & Ogrenci Isleri announcements into the unified RAG corpus!
         foreach (var ann in annItems)
@@ -353,10 +457,10 @@ public sealed class KnowledgeBaseService
                 AddedAt = ann.DateIso,
                 Summary = ann.Summary
             };
-            Documents.Add(doc);
+            newDocs.Add(doc);
 
             var annText = $"Duyuru Başlığı: {ann.Title}\nTarih: {ann.DateDisplay}\nBirim: {ann.Category}\n\n{ann.Content}";
-            Chunks.Add(new TextChunk
+            newChunks.Add(new TextChunk
             {
                 Id = $"{ann.Id}_c0001",
                 DocId = ann.Id,
@@ -373,7 +477,7 @@ public sealed class KnowledgeBaseService
             });
         }
 
-        Faqs = new List<FaqEntry>(_officialCorpus.Faqs);
+        var newFaqs = new List<FaqEntry>(_officialCorpus.Faqs);
 
         _chunkTermFreqs.Clear();
         _chunkLengths.Clear();
@@ -383,7 +487,7 @@ public sealed class KnowledgeBaseService
         _docFreq.Clear();
 
         long totalLen = 0;
-        foreach (var d in Documents)
+        foreach (var d in newDocs)
         {
             var (lvl, w) = ComputeNormHierarchy(d.Category, d.Title, d.FileType, d.RelativePath);
             d.NormLevel = lvl;
@@ -391,7 +495,7 @@ public sealed class KnowledgeBaseService
             if (string.IsNullOrWhiteSpace(d.ValidityStatus)) d.ValidityStatus = "Yürürlükte";
         }
 
-        foreach (var ch in Chunks)
+        foreach (var ch in newChunks)
         {
             var (lvl, w) = ComputeNormHierarchy(ch.Category, ch.DocTitle, ch.FileType, ch.RelativePath);
             ch.NormLevel = lvl;
@@ -421,7 +525,11 @@ public sealed class KnowledgeBaseService
             totalLen += tokens.Count;
         }
 
-        _avgChunkLen = Chunks.Count > 0 ? Math.Max(1.0, (double)totalLen / Chunks.Count) : 100.0;
+        // Atomic reference publish so concurrent readers never observe partially-mutated lists
+        Documents = newDocs;
+        Chunks = newChunks;
+        Faqs = newFaqs;
+        _avgChunkLen = newChunks.Count > 0 ? Math.Max(1.0, (double)totalLen / newChunks.Count) : 100.0;
     }
 
     private void SaveUserCorpusLocked()
@@ -547,42 +655,6 @@ public sealed class KnowledgeBaseService
         var filePath = Path.Combine(UserSourcesDir, doc.RelativePath);
         try { if (File.Exists(filePath)) File.Delete(filePath); } catch { }
         return true;
-    }
-
-    public string ExportUserSourcesZip(string destinationZipPath)
-    {
-        lock (_syncLock)
-        {
-            if (File.Exists(destinationZipPath)) File.Delete(destinationZipPath);
-            using var zip = ZipFile.Open(destinationZipPath, ZipArchiveMode.Create);
-            foreach (var doc in _userCorpus.Documents)
-            {
-                var full = Path.Combine(UserSourcesDir, doc.RelativePath);
-                if (File.Exists(full))
-                    zip.CreateEntryFromFile(full, doc.NotebookFilename);
-            }
-            if (File.Exists(_userCorpusPath))
-                zip.CreateEntryFromFile(_userCorpusPath, "_meta/user_corpus.json");
-            return destinationZipPath;
-        }
-    }
-
-    public ImportResultDto ImportZipPackage(string zipPath)
-    {
-        var tempDir = Path.Combine(Path.GetTempPath(), $"fsmvu_import_{Guid.NewGuid():N}");
-        Directory.CreateDirectory(tempDir);
-        try
-        {
-            ZipFile.ExtractToDirectory(zipPath, tempDir, overwriteFiles: true);
-            var files = Directory.EnumerateFiles(tempDir, "*.*", SearchOption.AllDirectories)
-                .Where(f => !f.Contains("_meta") && DocumentParserService.SupportedExtensions.Contains(Path.GetExtension(f)))
-                .ToList();
-            return ImportFiles(files, "İçe Aktarılan Paket");
-        }
-        finally
-        {
-            try { Directory.Delete(tempDir, recursive: true); } catch { }
-        }
     }
 
     public string? ResolveAbsoluteFilePath(string docId)

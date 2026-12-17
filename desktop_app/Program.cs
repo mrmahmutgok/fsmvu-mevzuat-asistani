@@ -1,3 +1,4 @@
+using System.Net;
 using System.Runtime.InteropServices;
 using System.Text;
 using FsmvuMevzuatAsistani.Models;
@@ -273,6 +274,100 @@ internal static class Program
                 AnnouncementSyncService.IsHigherEdRelevant("Güz Yarıyılı Final Sınav Takvimi", "", "Öğrenci İşleri");
             Assert(ocrPass && noiseBlocked,
                 $"TEST 11 — Offline OCR ({(isCi ? "CI-mode" : ocrLang)}) & Strict Announcement Filter (incl. publisher block) verified");
+
+            // =================================================================
+            // TEST 12 (D1): Multi-pass Turkish HTML Entity Deep Decoding
+            // =================================================================
+            var decodedAnn = AnnouncementSyncService.DecodeHtmlDeep("Sevgili &amp;ouml;&amp;gbreve;rencilerimiz, &Uuml;niversitemiz &ccedil;al&imath;&scedil;malar&imath; &rsquo;2026&nbsp;G&uuml;z&rsquo;");
+            Assert(
+                decodedAnn.Contains("öğrencilerimiz", StringComparison.OrdinalIgnoreCase) &&
+                decodedAnn.Contains("Üniversitemiz", StringComparison.Ordinal) &&
+                decodedAnn.Contains("Güz", StringComparison.Ordinal) &&
+                !decodedAnn.Contains("&ouml;", StringComparison.OrdinalIgnoreCase) &&
+                !decodedAnn.Contains("&uuml;", StringComparison.OrdinalIgnoreCase) &&
+                !decodedAnn.Contains("&ccedil;", StringComparison.OrdinalIgnoreCase),
+                $"TEST 12 (D1) — Multi-pass HTML entity decode PASS ({decodedAnn})");
+
+            // =================================================================
+            // TEST 13 (D3): Staff Forwarded ('Fwd:') Student Email Resolution
+            // =================================================================
+            var (fwdSafe, fwdFlag, fwdWarn) = GoogleWorkspaceService.ResolveSafeReplyRecipient(
+                "FSMVÜ Öğrenci İşleri <ogrenci@fsm.edu.tr>",
+                "ogrenci@fsm.edu.tr",
+                "",
+                "",
+                "---------- Forwarded message ---------\nGönderen: Örnek Öğrenci <ornek.ogrenci@stu.fsm.edu.tr>\nDate: 16 Ara 2026\nMerhaba diplomamı teslim alabilir miyim?",
+                "Fwd: Diploma Teslimi Hakkında");
+            Assert(
+                fwdFlag &&
+                fwdSafe.Equals("ornek.ogrenci@stu.fsm.edu.tr", StringComparison.OrdinalIgnoreCase) &&
+                !string.IsNullOrWhiteSpace(fwdWarn),
+                $"TEST 13 (D3) — Forwarded mail guard resolved student ({fwdSafe}) instead of group/staff");
+
+            // =================================================================
+            // TEST 14 (D4): 'Gönderen: Ad SOYAD <email>' + 'Öğrenci Numaram=...' + International Phone Masking
+            // =================================================================
+            var d4Sample = "Gönderen: Örnek ÖĞRENCİ <ornek.ogrenci@stu.fsm.edu.tr>\nAdım Ayşe Demir\nÖğrenci Numaram=2428011011\nTel: +90 (532) 555-44-33";
+            var d4Res = kvkk.MaskTextIsolated(d4Sample);
+            Assert(
+                !d4Res.MaskedText.Contains("Örnek ÖĞRENCİ", StringComparison.OrdinalIgnoreCase) &&
+                !d4Res.MaskedText.Contains("Ayşe Demir", StringComparison.OrdinalIgnoreCase) &&
+                !d4Res.MaskedText.Contains("2428011011", StringComparison.Ordinal) &&
+                !d4Res.MaskedText.Contains("555-44-33", StringComparison.Ordinal) &&
+                d4Res.MaskedText.Contains("[OGRENCI_NO_", StringComparison.Ordinal) &&
+                d4Res.MaskedText.Contains("[TELEFON_", StringComparison.Ordinal),
+                "TEST 14 (D4) — Angle-bracket sender name, '=' student no, and formatted phone ALL masked");
+
+            // =================================================================
+            // TEST 15 (D6): Unified Batch Masking (OCR + Query) Zero Vault Collision
+            // =================================================================
+            var unifiedBatch = kvkk.MaskBatchIsolated(new Dictionary<string, string>
+            {
+                ["query"] = "Ben Ayşe Demir (2024111111) dilekçemdeki arkadaşımla başvurdum.",
+                ["ocr"] = "Ad Soyad: Mehmet Kaya\nÖğrenci No: 2024222222"
+            });
+            Assert(
+                unifiedBatch.Vault.Count >= 4 &&
+                unifiedBatch.MaskedFields["query"].Contains("[AD_SOYAD_1]", StringComparison.Ordinal) &&
+                unifiedBatch.MaskedFields["ocr"].Contains("[AD_SOYAD_2]", StringComparison.Ordinal) &&
+                unifiedBatch.Vault.GetValueOrDefault("[AD_SOYAD_1]") != unifiedBatch.Vault.GetValueOrDefault("[AD_SOYAD_2]"),
+                "TEST 15 (D6) — Unified query+OCR batch preserves distinct [AD_SOYAD_1]/[AD_SOYAD_2] without collision");
+
+            // =================================================================
+            // TEST 16 (D7): SSRF IPv4-mapped IPv6 & CGNAT Public IP Guard
+            // =================================================================
+            bool ssrfBlocks =
+                !OnlineRefreshService.IsPublicIpAddress(IPAddress.Parse("::ffff:127.0.0.1")) &&
+                !OnlineRefreshService.IsPublicIpAddress(IPAddress.Parse("::ffff:169.254.169.254")) &&
+                !OnlineRefreshService.IsPublicIpAddress(IPAddress.Parse("100.64.0.1")) &&
+                !OnlineRefreshService.IsPublicIpAddress(IPAddress.Parse("10.0.0.5")) &&
+                OnlineRefreshService.IsPublicIpAddress(IPAddress.Parse("193.140.100.1"));
+            Assert(ssrfBlocks, "TEST 16 (D7) — SSRF guard blocks ::ffff:127.0.0.1, IMDS, CGNAT 100.64.0.1, RFC1918 and allows public IP");
+
+            // =================================================================
+            // TEST 17 (D11): Typo Small-Talk ('nasılsı') Zero-Token Local Handling
+            // =================================================================
+            var typoSmallTalk = await chat.AskAsync("nasılsı", null);
+            Assert(
+                typoSmallTalk.IsSmallTalk && typoSmallTalk.ServedFromCache && typoSmallTalk.Citations.Count == 0,
+                "TEST 17 (D11) — Typo small-talk ('nasılsı') handled locally with 0 API tokens");
+
+            // =================================================================
+            // TEST 18 (D14): QuotaTracker Unseen Model Returns 0 UsedToday
+            // =================================================================
+            var unseenQuota = quota.GetStatus("gemini", "gemini-unseen-test-model-xyz");
+            Assert(
+                unseenQuota.UsedToday == 0,
+                $"TEST 18 (D14) — Unseen model quota starts at 0 (got {unseenQuota.UsedToday})");
+
+            // =================================================================
+            // TEST 19 (D18): Burs ÇAP 6th-Year Expiry Boundary (4yr + 1yr max = 5yr)
+            // =================================================================
+            var bursCapYear5 = calc.CalculateScholarshipContinuity("OSYM_Tam", 4, 4, 0, false, false, isCapOrYandal: true);
+            var bursCapYear6 = calc.CalculateScholarshipContinuity("OSYM_Tam", 4, 5, 0, false, false, isCapOrYandal: true);
+            Assert(
+                bursCapYear5.VerdictBadge == "Koşullu" && bursCapYear6.VerdictBadge == "Uygun Değil",
+                $"TEST 19 (D18) — Burs ÇAP boundary PASS (completed 4yr={bursCapYear5.VerdictBadge}, completed 5yr/6th year={bursCapYear6.VerdictBadge})");
         }
         catch (Exception ex)
         {

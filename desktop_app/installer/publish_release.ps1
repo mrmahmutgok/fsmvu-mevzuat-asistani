@@ -76,7 +76,11 @@ try {
         Write-Host "Mevcut v$Version surumu guncelleniyor (--clobber)..." -ForegroundColor Yellow
         $prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
         & $GhExe release upload "v$Version" $SetupPath $LatestPath $UpdatePath --repo $FullRepo --clobber
-        $rc = $LASTEXITCODE; $ErrorActionPreference = $prevEap
+        $rc = $LASTEXITCODE
+        if ($rc -eq 0) {
+            & $GhExe release edit "v$Version" --repo $FullRepo --title "FSMVÜ Mevzuat Asistanı v$Version" --notes $ReleaseNotes
+        }
+        $ErrorActionPreference = $prevEap
         if ($rc -ne 0) { throw "GitHub Release yuklemesi basarisiz oldu." }
     } else {
         Write-Host "GitHub Release v$Version olusturuluyor ve imzali Setup EXE yukleniyor..." -ForegroundColor Cyan

@@ -27,6 +27,18 @@ public sealed class CalculatorsService
         prepYearsSpent = Math.Clamp(prepYearsSpent, 0, 2);
         frozenSemesters = Math.Clamp(frozenSemesters, 0, 12);
         remainingFailedCourses = Math.Max(0, remainingFailedCourses);
+        if (entryYear < 2000 || entryYear > currentAcademicYear)
+        {
+            return new CalculatorResultDto
+            {
+                CalculatorName = "2547 m.44/c Azami Süre ve Ek Sınav Hesaplayıcısı",
+                VerdictBadge = "Uygun Değil",
+                SummaryTitle = $"Geçersiz kayıt yılı ({entryYear})",
+                ExplanationMarkdown = $"Kayıt / giriş yılı **2000 ile {currentAcademicYear}** arasında geçerli bir yıl olmalıdır.",
+                LegalBasis = "2547 Sayılı Yükseköğretim Kanunu m.44/c",
+                Breakdown = new() { new("Girilen Kayıt Yılı", entryYear.ToString()) }
+            };
+        }
 
         int maxYears = normalYears switch
         {
@@ -141,7 +153,8 @@ public sealed class CalculatorsService
 
         bool isOsymEntry = scholarshipType is "OSYM_Tam" or "OSYM_Indirim";
         bool withinNormalDuration = completedProgramYears < normalYears;
-        bool withinCapExtension = isCapOrYandal && completedProgramYears <= normalYears + 1;
+        // Normal duration + at most 1 extra year (+2 semesters) for ÇAP/Yandal: 4-yr program => completedYears == 4 (5th year) is within +1 yr; 5 completed years (6th year) exceeds!
+        bool withinCapExtension = isCapOrYandal && completedProgramYears < normalYears + 1;
 
         string verdict;
         string summary;
@@ -184,11 +197,11 @@ public sealed class CalculatorsService
         }
 
         if (prepYearsSpent > 1)
-            notes.Add($"⚠️ Hazırlık sınıfında **{prepYearsSpent} yıl** kalınması hâlinde 2. yıl hazırlık bursu giriş yılındaki FSMVÜ Burs Yönergesi kapsamında ayrıca kontrol edilmelidir.");
+            notes.Add($"Uyarı: Hazırlık sınıfında **{prepYearsSpent} yıl** kalınması hâlinde 2. yıl hazırlık bursu giriş yılındaki FSMVÜ Burs Yönergesi kapsamında ayrıca kontrol edilmelidir.");
         if (isFrozenSemester)
-            notes.Add("ℹ️ Onaylı **kayıt dondurma (izinli)** dönemleri burs süresinden sayılmaz; öğrencinin dönüşünde bursu kaldığı yerden devam eder.");
+            notes.Add("Not: Onaylı **kayıt dondurma (izinli)** dönemleri burs süresinden sayılmaz; öğrencinin dönüşünde bursu kaldığı yerden devam eder.");
         if (scholarshipType == "Engelli")
-            notes.Add("ℹ️ **Engelli İndirimi** için öğrencinin **giriş yılı**, **ÖSYM öncesi/sonrası sağlık kurulu engel oranı** ve ilgili yıl Mütevelli Heyeti / Burs Yönergesi kararı mutlaka teyit edilmelidir.");
+            notes.Add("Not: **Engelli İndirimi** için öğrencinin **giriş yılı**, **ÖSYM öncesi/sonrası sağlık kurulu engel oranı** ve ilgili yıl Mütevelli Heyeti / Burs Yönergesi kararı mutlaka teyit edilmelidir.");
 
         return new CalculatorResultDto
         {
@@ -240,17 +253,17 @@ public sealed class CalculatorsService
 
         if (transferType == "EkMadde1")
         {
-            if (studentYksScore <= 0 || targetBaseScore <= 0)
+            if (studentYksScore < 100 || studentYksScore > 600 || targetBaseScore < 100 || targetBaseScore > 600)
             {
                 ok = false;
-                reasons.Add("Lütfen geçerli bir **Öğrenci YKS Yerleştirme Puanı** ve **Hedef Program Taban Puanı** (0'dan büyük) girin.");
+                reasons.Add("Lütfen **100 ile 600** arasında geçerli bir **Öğrenci YKS Yerleştirme Puanı** ve **Hedef Program Taban Puanı** girin.");
             }
             if (usedEkMadde1Before)
             {
                 ok = false;
                 reasons.Add("Ek Madde-1 (Merkezi Yerleştirme Puanı) ile yatay geçiş hakkı öğrenim hayatı boyunca **yalnızca bir kez** kullanılabilir (daha önce kullanılmışsa yalnızca önceki programa dönüş hakkı vardır).");
             }
-            if (studentYksScore > 0 && targetBaseScore > 0 && studentYksScore < targetBaseScore)
+            if (studentYksScore >= 100 && targetBaseScore >= 100 && studentYksScore <= 600 && targetBaseScore <= 600 && studentYksScore < targetBaseScore)
             {
                 ok = false;
                 reasons.Add($"Öğrencinin kayıt olduğu yıldaki merkezi yerleştirme puanı (**{studentYksScore.ToString("F2", TrCulture)}**), hedef programın aynı yıldaki taban puanından (**{targetBaseScore.ToString("F2", TrCulture)}**) düşük olduğu için Ek Madde-1 şartı sağlanmamaktadır.");
@@ -260,12 +273,17 @@ public sealed class CalculatorsService
         }
         else
         {
-            if (currentSemester <= 1)
+            if (currentSemester < 1 || currentSemester > totalProgramSemesters)
+            {
+                ok = false;
+                reasons.Add($"Mevcut yarıyıl değeri **1 ile {totalProgramSemesters}** arasında olmalıdır.");
+            }
+            else if (currentSemester <= 1)
             {
                 ok = false;
                 reasons.Add("Önlisans/lisans programlarının **hazırlık sınıfına, ilk yarıyılına ve son yarıyılına** GANO ile yatay geçiş yapılamaz.");
             }
-            if (currentSemester >= totalProgramSemesters)
+            else if (currentSemester >= totalProgramSemesters)
             {
                 ok = false;
                 reasons.Add($"Programın **son yarıyılına** ({totalProgramSemesters}. yarıyıl) GANO ile yatay geçiş yapılamaz.");

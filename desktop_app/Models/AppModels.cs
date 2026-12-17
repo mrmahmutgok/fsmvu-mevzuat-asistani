@@ -293,9 +293,7 @@ public sealed class AppSettings
     public string SharedDriveLastSyncAt { get; set; } = "";
 
     // Shared corporate NotebookLM link (read-only backup verification)
-    public string NotebookUrl { get; set; } = "https://notebook.google.com/notebook/8ee91d5a-9c08-4081-af1f-65521589e8e1";
-    public string DefaultSignatureId { get; set; } = "";
-    public List<EmailSignatureItem> Signatures { get; set; } = new();
+    public string NotebookUrl { get; set; } = "https://notebooklm.google.com/";
     public StaffSignatureProfile StaffSignature { get; set; } = new();
     public bool HideSystemMailAlerts { get; set; } = true;
 
@@ -306,6 +304,8 @@ public sealed class AppSettings
 
     // UI & Desktop behavior
     public bool DarkMode { get; set; } = false;
+    public string PerfMode { get; set; } = "auto"; // "auto" | "full" | "lite"
+    public bool SidebarCollapsed { get; set; } = false;
     public bool MinimizeToTrayOnClose { get; set; } = true;
     public bool TrayBalloonShown { get; set; } = false;
 }
@@ -328,10 +328,10 @@ public sealed class SettingsViewDto
     public string SharedDriveLastSyncAt { get; set; } = "";
     public string NotebookUrl { get; set; } = "";
     public bool DarkMode { get; set; }
+    public string PerfMode { get; set; } = "auto";
+    public bool SidebarCollapsed { get; set; }
     public bool MinimizeToTrayOnClose { get; set; } = true;
     public bool HideSystemMailAlerts { get; set; } = true;
-    public string DefaultSignatureId { get; set; } = "";
-    public List<EmailSignatureItem> Signatures { get; set; } = new();
     public StaffSignatureProfile StaffSignature { get; set; } = new();
     public bool AutoSyncAnnouncements { get; set; } = true;
     public bool AutoCheckUpdates { get; set; } = true;
@@ -448,6 +448,7 @@ public sealed class CitationDto
 public sealed class ChatResponseDto
 {
     public string AnswerMarkdown { get; set; } = "";
+    public string MaskedAnswerMarkdown { get; set; } = "";
     public string ModeUsed { get; set; } = "local";
     public string ModeLabel { get; set; } = "";
     public string? FallbackNotice { get; set; }
@@ -462,15 +463,6 @@ public sealed class ChatResponseDto
     public QuotaStatusDto? Quota { get; set; }
 }
 
-public sealed class EmailSignatureItem
-{
-    public string Id { get; set; } = "";
-    public string Name { get; set; } = "";
-    public string TextBody { get; set; } = "";
-    public string HtmlBody { get; set; } = "";
-    public string ImagePath { get; set; } = "";
-}
-
 public sealed class EmailAttachmentDto
 {
     public int Index { get; set; }
@@ -479,6 +471,8 @@ public sealed class EmailAttachmentDto
     public string ContentType { get; set; } = "";
     public string Extension { get; set; } = "";
     public long SizeBytes { get; set; }
+    public bool IsInline { get; set; }
+    public string ContentId { get; set; } = "";
 }
 
 public sealed class EmailMessageDto
@@ -517,8 +511,6 @@ public sealed class EmailDraftDto
     public string Body { get; set; } = "";
     public string MaskedPreview { get; set; } = "";
     public int MaskedItemCount { get; set; }
-    public string SafeRecipient { get; set; } = "";
-    public string GroupWarning { get; set; } = "";
     public string SpreadsheetNotice { get; set; } = "";
     public string Category { get; set; } = "Genel";
     public string ModeLabel { get; set; } = "";
@@ -554,10 +546,28 @@ public sealed class SharedDriveSyncResultDto
     public bool TeamConfigLoaded { get; set; }
     public bool AnnouncementsLoaded { get; set; }
     public bool FaqCacheLoaded { get; set; }
+    public bool CalendarLoaded { get; set; }
     public int AnnouncementsCount { get; set; }
     public int FaqCacheCount { get; set; }
+    public int ActiveAlertsCount { get; set; }
     public string SyncedAt { get; set; } = "";
     public string Message { get; set; } = "";
+}
+
+public sealed class CalendarAlertItem
+{
+    public string Title { get; set; } = "";
+    public string DisplayDate { get; set; } = "";
+    public string StartDate { get; set; } = "";
+    public string Period { get; set; } = "";
+    public int BusinessDaysLeft { get; set; }
+    public string EbysDraftText { get; set; } = "";
+}
+
+public sealed class CalendarAlertsPayload
+{
+    public string UpdatedAt { get; set; } = "";
+    public List<CalendarAlertItem> Alerts { get; set; } = new();
 }
 
 public sealed class CalculatorResultDto

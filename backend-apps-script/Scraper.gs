@@ -274,15 +274,42 @@ function scrapeResmiGazeteToday(maxItems) {
   return items;
 }
 
+function decodeHtmlEntities(str) {
+  let out = String(str || '');
+  const named = {
+    '&nbsp;': ' ', '&amp;': '&', '&quot;': '"', '&#39;': "'", '&apos;': "'",
+    '&lt;': '<', '&gt;': '>', '&rsquo;': '’', '&lsquo;': '‘', '&rdquo;': '”', '&ldquo;': '“',
+    '&ndash;': '–', '&mdash;': '—', '&hellip;': '…', '&bull;': '•', '&middot;': '·',
+    '&ouml;': 'ö', '&Ouml;': 'Ö', '&uuml;': 'ü', '&Uuml;': 'Ü',
+    '&ccedil;': 'ç', '&Ccedil;': 'Ç', '&scedil;': 'ş', '&Scedil;': 'Ş',
+    '&gbreve;': 'ğ', '&Gbreve;': 'Ğ', '&idot;': 'ı', '&Idot;': 'İ',
+    '&acirc;': 'â', '&Acirc;': 'Â', '&icirc;': 'î', '&Icirc;': 'Î',
+    '&ucirc;': 'û', '&Ucirc;': 'Û', '&euro;': '€', '&copy;': '©', '&reg;': '®'
+  };
+  for (let pass = 0; pass < 3; pass++) {
+    const prev = out;
+    out = out.replace(/&#x([0-9a-fA-F]+);/g, function (_, hex) {
+      const cp = parseInt(hex, 16);
+      return isNaN(cp) ? '' : String.fromCodePoint(cp);
+    });
+    out = out.replace(/&#(\d+);/g, function (_, dec) {
+      const cp = parseInt(dec, 10);
+      return isNaN(cp) ? '' : String.fromCodePoint(cp);
+    });
+    out = out.replace(/&[a-zA-Z]+;/g, function (ent) {
+      return Object.prototype.hasOwnProperty.call(named, ent) ? named[ent] : ent;
+    });
+    if (out === prev) break;
+  }
+  return out;
+}
+
 function stripHtmlTags(html) {
-  return String(html || '')
+  const cleaned = String(html || '')
     .replace(/<script[\s\S]*?<\/script>/gi, ' ')
     .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
+    .replace(/<[^>]+>/g, ' ');
+  return decodeHtmlEntities(cleaned)
     .replace(/\s+/g, ' ')
     .trim();
 }

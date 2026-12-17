@@ -41,8 +41,12 @@ WizardSmallImageFile=wizard_small.bmp
 Compression=lzma2/max
 SolidCompression=yes
 LZMAUseSeparateProcess=yes
-CloseApplications=yes
+CloseApplications=force
 RestartApplications=no
+
+[InstallDelete]
+Type: files; Name: "{app}\*.pdb"
+Type: files; Name: "{app}\Sources\09_YOK_Ust_Mevzuat\YOK_08_*"
 
 [Languages]
 Name: "turkish"; MessagesFile: "compiler:Languages\Turkish.isl"
@@ -54,7 +58,11 @@ Name: "startupicon"; Description: "Windows açıldığında sistem tepsisinde (g
 [Files]
 Source: "{#PublishDir}\*"; DestDir: "{app}"; Excludes: "*.pdb"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#ProjectRoot}\01_NotDefteri_Kaynaklari\*"; DestDir: "{app}\Sources"; Flags: ignoreversion recursesubdirs createallsubdirs
+#ifdef OfflineWebView2
+Source: "prereqs\MicrosoftEdgeWebView2RuntimeInstallerX64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: NeedsWebView2Runtime
+#else
 Source: "prereqs\MicrosoftEdgeWebview2Setup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: NeedsWebView2Runtime
+#endif
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\Assets\fsmvu.ico"; AppUserModelID: "FSMVU.OgrenciIsleri.MevzuatAsistani.1"
@@ -63,7 +71,11 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilen
 Name: "{userstartup}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tray"; IconFilename: "{app}\Assets\fsmvu.ico"; Tasks: startupicon
 
 [Run]
+#ifdef OfflineWebView2
+Filename: "{tmp}\MicrosoftEdgeWebView2RuntimeInstallerX64.exe"; Parameters: "/silent /install"; StatusMsg: "Microsoft Edge WebView2 (çevrimdışı) bileşeni kuruluyor..."; Flags: waituntilterminated runhidden; Check: NeedsWebView2Runtime
+#else
 Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "Microsoft Edge WebView2 bileşeni kuruluyor..."; Flags: waituntilterminated runhidden; Check: NeedsWebView2Runtime
+#endif
 ; Interactive install launch checkbox
 Filename: "{app}\{#MyAppExeName}"; Description: "{#MyAppName} uygulamasını şimdi başlat"; Flags: nowait postinstall skipifsilent
 ; Silent auto-update automatic relaunch (only when /RELAUNCH=1 is passed by UpdateService)

@@ -102,4 +102,7 @@ jobs:
               Kurulum_Paketi/latest.json `
               Kurulum_Paketi/update.json `
               --clobber
+            gh release edit $tag `
+              --title "FSMVÜ Mevzuat Asistanı v$ver" `
+              --notes $notes
           }

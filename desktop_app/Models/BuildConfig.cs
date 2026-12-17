@@ -27,13 +27,11 @@ public static partial class BuildConfig
 
     private static string _oauthClientId = "";
     private static string _oauthClientSecret = "";
-    private static string _appsScriptWebAppUrl = "";
     private static long _buildTimestampUtc = 20261211170000L;
     private static bool _initialized;
 
     public static string OAuthClientId { get { EnsureInit(); return _oauthClientId; } }
     public static string OAuthClientSecret { get { EnsureInit(); return _oauthClientSecret; } }
-    public static string DefaultAppsScriptWebAppUrl { get { EnsureInit(); return _appsScriptWebAppUrl; } }
     public static long BuildTimestampUtc { get { EnsureInit(); return _buildTimestampUtc; } }
 
     public static bool HasOAuthCredentials =>
@@ -57,7 +55,8 @@ public static partial class BuildConfig
 
         LoadGenerated(ref cid, ref csec, ref gasUrl, ref ts);
 
-        // Optional local developer fallback from .env.local (never bundled in release)
+#if DEBUG
+        // Optional local developer fallback from .env.local (DEBUG only — never in Release builds)
         if (string.IsNullOrWhiteSpace(cid) || string.IsNullOrWhiteSpace(csec))
         {
             var envMap = TryReadDevEnvLocal();
@@ -65,17 +64,16 @@ public static partial class BuildConfig
                 cid = eCid;
             if (string.IsNullOrWhiteSpace(csec) && envMap.TryGetValue("GOOGLE_OAUTH_CLIENT_SECRET", out var eCsec))
                 csec = eCsec;
-            if (string.IsNullOrWhiteSpace(gasUrl) && envMap.TryGetValue("APPS_SCRIPT_WEBAPP_URL", out var eGas))
-                gasUrl = eGas;
         }
+#endif
 
         _oauthClientId = (cid ?? "").Trim();
         _oauthClientSecret = (csec ?? "").Trim();
-        _appsScriptWebAppUrl = (gasUrl ?? "").Trim();
         if (ts > 20200101000000L)
             _buildTimestampUtc = ts;
     }
 
+#if DEBUG
     private static Dictionary<string, string> TryReadDevEnvLocal()
     {
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -102,6 +100,7 @@ public static partial class BuildConfig
         catch { }
         return result;
     }
+#endif
 
     public static string BuildTimestampFormatted =>
         DateTime.TryParseExact(

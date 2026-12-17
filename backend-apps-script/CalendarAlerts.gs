@@ -119,14 +119,29 @@ function stripTime(d) {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate());
 }
 
+const OFFICIAL_HOLIDAYS = {
+  '2026-08-30': true, '2026-10-29': true,
+  '2027-01-01': true, '2027-03-09': true, '2027-03-10': true, '2027-03-11': true,
+  '2027-04-23': true, '2027-05-01': true, '2027-05-16': true, '2027-05-17': true,
+  '2027-05-18': true, '2027-05-19': true, '2027-07-15': true, '2027-08-30': true
+};
+
+function formatIsoDateLocal(d) {
+  const y = d.getFullYear();
+  const m = ('0' + (d.getMonth() + 1)).slice(-2);
+  const day = ('0' + d.getDate()).slice(-2);
+  return y + '-' + m + '-' + day;
+}
+
 function countBusinessDaysBetween(start, end) {
-  if (end <= start) return 0;
+  if (end < start) return -1;
+  if (end.getTime() === start.getTime()) return 0;
   let count = 0;
   const cursor = new Date(start.getTime());
   while (cursor < end) {
     cursor.setDate(cursor.getDate() + 1);
     const day = cursor.getDay();
-    if (day !== 0 && day !== 6) count++;
+    if (day !== 0 && day !== 6 && !OFFICIAL_HOLIDAYS[formatIsoDateLocal(cursor)]) count++;
   }
   return count;
 }

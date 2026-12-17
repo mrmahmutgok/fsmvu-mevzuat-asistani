@@ -1,20 +1,20 @@
-# AGENTS.md — FSMVÜ Mevzuat ve Prosedür Not Defteri Projesi
+# AGENTS.md — FSMVÜ Öğrenci İşleri Mevzuat ve Prosedür Asistanı Projesi
 
 ## Proje Kimliği
-- **Proje:** FSMVÜ Öğrenci İşleri Direktörlüğü — Mevzuat, Prosedür ve Akademik Takvim Bilgi Merkezi (0 TL Ek Masraflı: Gemini Not Defteri [NotebookLM] Hazır Paketi + Modern Lokal/Statik Web Portalı).
-- **Hedef Kullanıcılar:** 1. Faz: Öğrenci İşleri Direktörlüğü personeli; 2. Faz: FSMVÜ öğrencileri (kamuya açık salt okunur paylaşım).
+- **Proje:** Fatih Sultan Mehmet Vakıf Üniversitesi (FSMVÜ) Öğrenci İşleri Direktörlüğü — **0 TL ek masraflı, KVKK korumalı, dijital imzalı (`Ed25519 + SHA-256`) Windows 10/11 masaüstü uygulaması (`FSMVÜ Mevzuat Asistanı v1.0.0`)** + 7/24 `@fsm.edu.tr` Google Ortak Drive / Apps Script bulut arka ucu.
+- **Hedef Kullanıcılar:** Öğrenci İşleri Direktörlüğü personeli (çoklu personel kilit ve Gmail Taslak entegrasyonu).
+- **Kurumsal Künye:** `Mahmut GÖK — Öğrenci İşleri Büro Görevlisi (Dijitalleştirme ve Teknoloji Süreçleri)`.
 
-## Kırmızı Çizgiler (KVKK & Maliyet)
-1. **SIFIR KİŞİSEL VERİ (KVKK):** Bu projede yalnızca **kamuya açık resmî FSMVÜ mevzuatı, yönergeleri, usul-esasları, akademik takvimi ve kılavuzları** kullanılır. Asla gerçek öğrenci adı, T.C. Kimlik No, öğrenci numarası, not dökümü veya özel belge eklenmez.
-2. **SIFIR EK MALİYET (0 TL):** Ücretli API, harici bulut veritabanı veya ücretli sunucu gereksinimi eklenmez. Yapay zekâ soru-cevap katmanı **Gemini Not Defteri (eski NotebookLM)** bağlantısıyla çalışır; yerel/statik web arayüzü tamamen çevrimdışı (offline) veya ücretsiz statik hosting üzerinde çalışır.
-3. **DOĞRULANMIŞ KAYNAK:** Halüsinasyon/uydurma tarih veya madde eklenmez. Tüm tarih ve mevzuat bilgileri `01_NotDefteri_Kaynaklari/` altındaki indirilmiş resmî FSMVÜ dosyalarından ve resmî kaynak URL'lerinden okunur. (Bilinen canlı hata notu: 2026–2027 Akademik Takviminde 2. Ek Sınav tarihi sitede sehven "22–26 Şubat 2026" yazmaktadır; arayüzde/notlarda 2027 olarak uyarılı gösterilmelidir.)
+## Kırmızı Çizgiler (KVKK & Maliyet & Güvenlik)
+1. **SIFIR KİŞİSEL VERİ (KVKK):** Repoda, paketlenmiş verilerde ve `localStorage` geçmişinde gerçek öğrenci adı, T.C. Kimlik No, öğrenci numarası, e-posta veya özel belge bulundurulmaz. Tüm bulut API çağrıları yerelde maskelenmiş metin üzerinden yapılır; görseller yalnızca Windows yerleşik çevrimdışı OCR (`Windows.Media.Ocr`) ile okunup maskelenir.
+2. **SIFIR EK MALİYET (0 TL) & SIFIR YEREL AI MODELİ:** Ücretli API, harici bulut veritabanı veya yerel LLM/ONNX modeli kullanılmaz. Arka uç 7/24 `@fsm.edu.tr` Google Ortak Drive + Apps Script üzerinden çalışır.
+3. **DOĞRULANMIŞ RESMÎ KAYNAK:** Tüm mevzuat ve 2026–2027 Akademik Takvim verileri `01_NotDefteri_Kaynaklari/` ve `data/akademik_takvim_2026_2027.json` (düzeltilmiş güncel takvim) içindeki doğrulanmış resmî FSMVÜ / YÖK / Resmî Gazete kaynaklarından üretilir.
+4. **DOĞRUDAN E-POSTA GÖNDERİMİ YOK:** Uygulama dışarıya doğrudan e-posta göndermez; yanıtları yalnızca kurumsal HTML imzayla personelin `@fsm.edu.tr` Gmail Taslaklar klasörüne kaydeder.
 
-## Tasarım Kuralları
-- `tasarim/DESIGN_TOKENS_OZET.md` (ve varsa kullanıcının yüklediği `fsmvu_design_report.json`) içindeki **FSMVÜ yeni web sitesi kurumsal kimliğine** (`#006580`, `#004E63`, `#02141C`, `#F5333F`, `#FCD17D`, `#2F9E44`, `Plus Jakarta Sans` + `Inter`) birebir uyulur.
-- Arayüz dili **sade, modern, gündelik Türkçe**dir; teknik jargon içermez. Çalışma arkadaşları ve öğrenciler tarafından 10 saniyede anlaşılır olmalıdır.
-- Masaüstü ve mobil ekranlarda tam duyarlı (responsive) olmalı, tarayıcıda görsel doğrulaması yapılmalıdır.
+## Tasarım ve Performans Kuralları
+- **Tasarım Dili:** Yeni FSMVÜ web sitesi kurumsal kimliği (`#0B3540`, `#0F4C5C`, `#D92D3A`, `#C5A059`, yerel `Plus Jakarta Sans` + `Inter` fontları) × **iOS Liquid Glass** (açık ve koyu mod, %100 monokrom SVG ikonlar, 0 sistem emojisi, özel çerçevesiz pencere, dar kenar çubuğu).
+- **Eski Windows 10/11 Performansı:** `backdrop-filter` en fazla 3 sabit katmanla sınırlı, düşük donanımda otomatik `lite` performans modu, tek parça bağımsız (`SelfContained`) ve WebView2'yi otomatik kuran Setup EXE.
+- **Arayüz Dili:** Sade, modern, gündelik Türkçe; kod, yorum ve teknik betikler İngilizce.
 
-## Kod ve Kalite Standartları
-- Kod yorumları ve teknik dosyalar İngilizce, kullanıcı arayüzü ve dokümantasyon sade Türkçe olmalıdır.
-- Python betikleri Python 3.10+ tip belirteçli, `pathlib` kullanan ve UTF-8 güvenli olmalıdır.
-- Değişiklik sonrası uygulama gerçek tarayıcıda açılıp görsel ve işlevsel olarak doğrulanmalıdır.
+## Kalite Kapıları
+- Değişiklik sonrası `node --check`, DOM ID/CSS/Emoji denetimi, `dotnet build -c Release` (0 hata, 0 uyarı), `--self-test`, `scripts/secret-scan.ps1` ve gerçek tarayıcı görsel/performans doğrulaması çalıştırılır.

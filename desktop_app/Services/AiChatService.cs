@@ -18,7 +18,10 @@ namespace FsmvuMevzuatAsistani.Services;
 /// </summary>
 public sealed class AiChatService
 {
-    private static readonly HttpClient Http = new()
+    private static readonly HttpClient Http = new(new SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+    })
     {
         Timeout = TimeSpan.FromSeconds(50)
     };
@@ -31,7 +34,7 @@ public sealed class AiChatService
     };
 
     private static readonly Regex SmallTalkRegex = new(
-        @"^(merhaba|selam|selamlar|gunaydin|iyi gunler|iyi aksamlar|kolay gelsin|nasilsin|iyi misin|tesekkur|tesekkurler|sag ol|eyvallah|gorusuruz|hosca kal|selam ver|selam soyle|sa|slm|tamam|anladim|harika|super)\b",
+        @"^(merhaba|merhabalar|mrb|selam|selamlar|slm|sa|gunaydin|iyi gunler|iyi aksamlar|iyi geceler|kolay gelsin|nasilsin\w*|nasilsi\w*|nasil gidiyor|naber|ne haber|iyi misin\w*|iyimisin\w*|tesekkur\w*|tşk|sag ol\w*|sagol\w*|eyvallah|eyv|gorusuruz|hosca kal|selam ver|selam soyle|tamam|tamamdir|ok|okey|anladim|harika|super|guzel|eline saglik|tesekkurler)\b",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     private const string GroundingSystemPrompt = """
@@ -59,10 +62,11 @@ KESİN KURALLAR:
 
     // Session semantic cache (normalized question + context -> cached response)
     private readonly ConcurrentDictionary<string, ChatResponseDto> _sessionCache = new(StringComparer.Ordinal);
+    private readonly ConcurrentQueue<string> _sessionCacheOrder = new();
 
-    // 15 RPM local rate-limiter queue (TokenBucket)
+    // Per-model rolling 60s TokenBucket rate-limiter
     private readonly SemaphoreSlim _rpmLock = new(1, 1);
-    private readonly Queue<DateTime> _recentCloudCallsUtc = new();
+    private readonly Dictionary<string, Queue<DateTime>> _recentCloudCallsByModel = new(StringComparer.OrdinalIgnoreCase);
 
     public AiChatService(
         KnowledgeBaseService kb,
@@ -108,10 +112,8 @@ KESİN KURALLAR:
             return BuildLocalSmallTalkResponse(normInitial);
         }
 
-        // 2) ZERO RAW CLOUD PIXEL UPLOAD: Ctrl+V screenshot -> Offline Windows.Media.Ocr -> Local KVKK Masking!
-        string ocrMaskedSnippet = "";
-        int ocrMaskedCount = 0;
-        var combinedRequestVault = new Dictionary<string, string>(StringComparer.Ordinal);
+        // 2) ZERO RAW CLOUD PIXEL UPLOAD: Ctrl+V screenshot -> Offline Windows.Media.Ocr -> Unified Isolated KVKK Masking!
+        string ocrRawText = "";
         if (hasImage)
         {
             var ocrRes = await _ocr.ExtractAndMaskFromBase64Async(imageBase64!, imageMimeType ?? "image/png", null, ct);
@@ -120,41 +122,47 @@ KESİN KURALLAR:
                 return new ChatResponseDto
                 {
                     AnswerMarkdown =
-                        $"⚠️ **KVKK Güvenlik Kalkanı (Çevrimdışı Belge Okuma):** Ham ekran görüntüsü buluta **gönderilmedi**.\n\n" +
+                        $"**KVKK Güvenlik Kalkanı (Çevrimdışı Belge Okuma):** Ham ekran görüntüsü buluta **gönderilmedi**.\n\n" +
                         $"Yerel okuma sonucu: *{ocrRes.Error}*\n\n" +
                         "Lütfen görselin daha net bir kırpımını yapıştırın veya metni doğrudan sohbet kutusuna kopyalayın (kişisel veriler otomatik gizlenir).",
+                    MaskedAnswerMarkdown = "Çevrimdışı belge okuma uyarısı.",
                     ModeUsed = "local",
                     ModeLabel = "Çevrimdışı Belge Kalkanı",
+                    IsSmallTalk = true,
                     Quota = GetCurrentQuota()
                 };
             }
-            ocrMaskedSnippet = ocrRes.MaskedText;
-            ocrMaskedCount = ocrRes.MaskedItemCount;
-            foreach (var kv in ocrRes.Vault)
-                combinedRequestVault[kv.Key] = kv.Value;
+            ocrRawText = ocrRes.RawText;
         }
 
         var rawEffective = string.IsNullOrWhiteSpace(trimmed)
             ? "Aşağıda çevrimdışı belge okuma ile metne dönüştürülüp kişisel verileri gizlenen dilekçe/e-posta içeriğini analiz et ve FSMVÜ/YÖK mevzuatına göre nasıl yanıt verilmesi gerektiğini açıkla."
             : trimmed;
 
-        // 3) INVISIBLE PRE-LLM ISOLATED KVKK MASKING MIDDLEWARE (zero cross-student contamination!)
-        var maskRes = _kvkk.MaskTextIsolated(rawEffective);
-        foreach (var kv in maskRes.Vault)
-            combinedRequestVault[kv.Key] = kv.Value;
+        // 3) UNIFIED INVISIBLE PRE-LLM ISOLATED KVKK MASKING MIDDLEWARE (zero token collision between OCR & query!)
+        var batchInput = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["query"] = rawEffective
+        };
+        if (!string.IsNullOrWhiteSpace(ocrRawText))
+            batchInput["ocr"] = ocrRawText;
 
-        var maskedQuery = maskRes.MaskedText;
-        int totalMaskedItems = maskRes.MaskedItemCount + ocrMaskedCount;
+        var (maskedBatch, combinedRequestVault, totalMaskedItems) = _kvkk.MaskBatchIsolated(batchInput, null);
+        var maskedQuery = maskedBatch["query"];
+        var ocrMaskedSnippet = maskedBatch.TryGetValue("ocr", out var mOcr) ? mOcr : "";
         var combinedMaskedForCloud = string.IsNullOrWhiteSpace(ocrMaskedSnippet)
             ? maskedQuery
             : $"{maskedQuery}\n\n[ÇEVRİMDIŞI OKUNAN VE KVKK MASKELENEN GÖRSEL METNİ]\n{ocrMaskedSnippet}";
 
         // Build Student Context Chips header if staff selected any context
         string ctxSummary = BuildStudentContextHeader(studentContext);
-        bool hasStudentContext = !string.IsNullOrWhiteSpace(ctxSummary);
+
+        // Determine if this turn is a standalone question (no pronoun reference to previous turn)
+        bool isStandaloneQuery = history == null || history.Count == 0 ||
+                                 (!Regex.IsMatch(normInitial, @"\b(bunun|buna|bunu|onu|ona|onun|yukaridaki|onceki|peki|ayrica|devam|baska)\b") && trimmed.Length >= 18);
 
         // 4) ZERO-TOKEN GOLDEN FAQ CACHE (strictly respects StudentContext level & excludeKeywords)
-        if (!hasImage && maskRes.MaskedItemCount == 0 && (history == null || history.Count == 0))
+        if (!hasImage && totalMaskedItems == 0 && isStandaloneQuery)
         {
             var golden = _kb.MatchVerifiedFaq(trimmed, studentContext);
             if (golden != null)
@@ -164,10 +172,11 @@ KESİN KURALLAR:
                 return new ChatResponseDto
                 {
                     AnswerMarkdown = golden.AnswerMarkdown,
+                    MaskedAnswerMarkdown = golden.AnswerMarkdown,
                     ModeUsed = "cache",
                     ModeLabel = "Anlık Hazır Cevap",
                     ServedFromCache = true,
-                    CacheLabel = "⚡ Anlık Doğrulanmış Mevzuat Yanıtı",
+                    CacheLabel = "Anlık Doğrulanmış Mevzuat Yanıtı",
                     MaskedQueryPreview = maskedQuery,
                     MaskedItemCount = 0,
                     Citations = DeduplicateCitations(linkedCitations).Take(4).ToList(),
@@ -178,18 +187,19 @@ KESİN KURALLAR:
             }
         }
 
-        // 5) SESSION SEMANTIC CACHE (only for standalone questions — never override follow-ups with history!)
+        // 5) SESSION SEMANTIC CACHE (for standalone questions without ambiguous follow-up pronouns)
         var cacheKey = $"{KnowledgeBaseService.NormalizeTr(combinedMaskedForCloud)}|{ctxSummary}";
-        if (!hasImage && (history == null || history.Count == 0) && _sessionCache.TryGetValue(cacheKey, out var cachedResp))
+        if (!hasImage && isStandaloneQuery && _sessionCache.TryGetValue(cacheKey, out var cachedResp))
         {
             var unmaskedCached = KvkkMaskingService.UnmaskWithVault(cachedResp.AnswerMarkdown, combinedRequestVault);
             return new ChatResponseDto
             {
                 AnswerMarkdown = unmaskedCached,
+                MaskedAnswerMarkdown = cachedResp.AnswerMarkdown,
                 ModeUsed = cachedResp.ModeUsed,
                 ModeLabel = cachedResp.ModeLabel,
                 ServedFromCache = true,
-                CacheLabel = "⚡ Önbellekten Anlık Yanıt",
+                CacheLabel = "Önbellekten Anlık Yanıt",
                 MaskedQueryPreview = combinedMaskedForCloud,
                 MaskedItemCount = totalMaskedItems,
                 Citations = cachedResp.Citations,
@@ -206,6 +216,14 @@ KESİN KURALLAR:
         bool isDateQuestion = DateKeywords.Any(k => normRagQ.Contains(k, StringComparison.Ordinal));
         var calendarMatches = _kb.FindMatchingCalendarEvents(ragQuery, isDateQuestion ? 5 : 2);
         var faqMatches = _kb.FindMatchingFaqs(ragQuery, 1);
+
+        // Zero-hit ultra-short non-legislative chat guard (prevents wasting tokens on typos like "nasilsi", "heyy")
+        if (!hasImage && topChunks.Count == 0 && calendarMatches.Count == 0 && faqMatches.Count == 0 &&
+            (history == null || history.Count == 0) && normInitial.Length <= 22 &&
+            !normInitial.Contains('?') && normInitial.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length <= 2)
+        {
+            return BuildLocalSmallTalkResponse(normInitial);
+        }
 
         var cfg = _settings.Current;
         var provider = (cfg.AiProvider ?? "local").ToLowerInvariant();
@@ -227,26 +245,37 @@ KESİN KURALLAR:
                 if (!string.IsNullOrWhiteSpace(llmReply))
                 {
                     var cleanCitations = DeduplicateCitations(topChunks.Where(c => c.Score >= 3.2)).Take(5).ToList();
+                    var maskedReply = llmReply.Trim();
 
-                    // Cache the masked version (never store unmasked PII in cache!)
+                    // Cache ONLY the masked version (never store unmasked PII in cache!) + bounded FIFO eviction
                     var toCache = new ChatResponseDto
                     {
-                        AnswerMarkdown = llmReply.Trim(),
+                        AnswerMarkdown = maskedReply,
+                        MaskedAnswerMarkdown = maskedReply,
                         ModeUsed = provider,
                         ModeLabel = GetShortProviderBadge(provider, usedModel),
                         Citations = cleanCitations,
                         RelatedDates = calendarMatches,
                         FollowUps = GenerateFollowUps(ragQuery, cleanCitations)
                     };
-                    if (_sessionCache.Count < 80)
+                    if (_sessionCache.TryAdd(cacheKey, toCache))
+                    {
+                        _sessionCacheOrder.Enqueue(cacheKey);
+                        while (_sessionCache.Count > 100 && _sessionCacheOrder.TryDequeue(out var oldestKey))
+                            _sessionCache.TryRemove(oldestKey, out _);
+                    }
+                    else
+                    {
                         _sessionCache[cacheKey] = toCache;
+                    }
 
                     // POST-LLM INVISIBLE LOCAL UNMASKING (isolated request vault only!)
-                    var finalAnswer = KvkkMaskingService.UnmaskWithVault(llmReply.Trim(), combinedRequestVault);
+                    var finalAnswer = KvkkMaskingService.UnmaskWithVault(maskedReply, combinedRequestVault);
 
                     return new ChatResponseDto
                     {
                         AnswerMarkdown = finalAnswer,
+                        MaskedAnswerMarkdown = maskedReply,
                         ModeUsed = provider,
                         ModeLabel = GetShortProviderBadge(provider, usedModel),
                         MaskedQueryPreview = combinedMaskedForCloud,
@@ -264,6 +293,7 @@ KESİN KURALLAR:
                 var quotaSnap = is429 ? _quota.RecordRateLimit(provider, activeModel) : GetCurrentQuota();
 
                 var localFallback = BuildOfflineSynthesizedResponse(ragQuery, topChunks, calendarMatches, faqMatches);
+                localFallback.MaskedAnswerMarkdown = localFallback.AnswerMarkdown;
                 localFallback.Quota = quotaSnap;
                 localFallback.MaskedQueryPreview = combinedMaskedForCloud;
                 localFallback.MaskedItemCount = totalMaskedItems;
@@ -275,6 +305,7 @@ KESİN KURALLAR:
         }
 
         var offline = BuildOfflineSynthesizedResponse(ragQuery, topChunks, calendarMatches, faqMatches);
+        offline.MaskedAnswerMarkdown = offline.AnswerMarkdown;
         offline.Quota = GetCurrentQuota();
         offline.MaskedQueryPreview = combinedMaskedForCloud;
         offline.MaskedItemCount = totalMaskedItems;
@@ -383,8 +414,9 @@ KESİN KURALLAR:
                     }
 
                     // Local Post-LLM unmasking with ISOLATED emailRequestVault only!
+                    // Only fall back to senderName if the vault did NOT already capture a real student name in the email body (prevents Fwd: staff name overwrite!).
                     var overrides = new Dictionary<string, string>(StringComparer.Ordinal);
-                    if (!string.IsNullOrWhiteSpace(senderName))
+                    if (!emailRequestVault.ContainsKey("[AD_SOYAD_1]") && !string.IsNullOrWhiteSpace(senderName))
                     {
                         var cleanSender = Regex.Replace(senderName, @"\s+via\s+.*$", "", RegexOptions.IgnoreCase).Trim('"', '\'', ' ');
                         if (!string.IsNullOrWhiteSpace(cleanSender))
@@ -409,7 +441,11 @@ KESİN KURALLAR:
                     };
                 }
             }
-            catch { /* fall back cleanly to offline template */ }
+            catch (Exception ex)
+            {
+                if (ex.Message.Contains("429") || ex.Message.Contains("RESOURCE_EXHAUSTED", StringComparison.OrdinalIgnoreCase))
+                    _quota.RecordRateLimit(provider, GetActiveModelName(provider, cfg));
+            }
         }
 
         var cleanGreetingName = string.IsNullOrWhiteSpace(senderName)
@@ -477,7 +513,7 @@ KESİN KURALLAR:
         var apiKey = _settings.GetDecryptedApiKey();
 
         bool isEnglish = string.Equals(targetFormat, "english_reply", StringComparison.OrdinalIgnoreCase);
-        string title = isEnglish ? "🇬🇧 Uluslararası Öğrenci Resmî İngilizce Yanıtı" : "📄 EBYS Üst Yazı / Dilekçe Yanıtı Formatı";
+        string title = isEnglish ? "Uluslararası Öğrenci Resmî İngilizce Yanıtı" : "EBYS Üst Yazı / Dilekçe Yanıtı Formatı";
 
         if (provider != "local" && !string.IsNullOrWhiteSpace(apiKey))
         {
@@ -494,7 +530,11 @@ KESİN KURALLAR:
                 if (!string.IsNullOrWhiteSpace(reply))
                     return (true, title, KvkkMaskingService.UnmaskWithVault(reply.Trim(), masked.Vault), GetShortProviderBadge(provider, usedModel));
             }
-            catch { }
+            catch (Exception ex)
+            {
+                if (ex.Message.Contains("429") || ex.Message.Contains("RESOURCE_EXHAUSTED", StringComparison.OrdinalIgnoreCase))
+                    _quota.RecordRateLimit(provider, GetActiveModelName(provider, cfg));
+            }
         }
 
         // Offline fallback template
@@ -553,25 +593,44 @@ KESİN KURALLAR:
     {
         if (string.IsNullOrWhiteSpace(normQ) || normQ.Length > 55) return false;
         if (SmallTalkRegex.IsMatch(normQ)) return true;
-        return normQ is "sa" or "slm" or "merhaba" or "selam" or "nasilsin" or "iyi misin" or "tesekkurler" or "sag ol" or "eyvallah" or "kolay gelsin";
+        var clean = Regex.Replace(normQ, @"[^a-z0-9 ]", "").Trim();
+        if (clean is "sa" or "slm" or "mrb" or "merhaba" or "selam" or "nasilsin" or "nasilsi" or "nasilsiniz" or "iyi misin" or "iyimisin" or "tesekkurler" or "tesekkur" or "sag ol" or "sagol" or "eyvallah" or "kolay gelsin" or "naber" or "hey" or "hi" or "hello" or "test")
+            return true;
+        return clean.Length is >= 4 and <= 12 &&
+               (LevenshteinDistance(clean, "nasilsin") <= 2 ||
+                LevenshteinDistance(clean, "merhaba") <= 2 ||
+                LevenshteinDistance(clean, "tesekkur") <= 2);
+    }
+
+    private static int LevenshteinDistance(string a, string b)
+    {
+        int n = a.Length, m = b.Length;
+        var d = new int[n + 1, m + 1];
+        for (int i = 0; i <= n; i++) d[i, 0] = i;
+        for (int j = 0; j <= m; j++) d[0, j] = j;
+        for (int i = 1; i <= n; i++)
+            for (int j = 1; j <= m; j++)
+                d[i, j] = Math.Min(Math.Min(d[i - 1, j] + 1, d[i, j - 1] + 1), d[i - 1, j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1));
+        return d[n, m];
     }
 
     private ChatResponseDto BuildLocalSmallTalkResponse(string normQ)
     {
-        string reply = normQ.Contains("tesekkur") || normQ.Contains("sag ol") || normQ.Contains("eyvallah")
+        string reply = normQ.Contains("tesekkur") || normQ.Contains("sag ol") || normQ.Contains("sagol") || normQ.Contains("eyvallah")
             ? "Rica ederim, kolaylıklar dilerim! Başka bir mevzuat, takvim veya e-posta konusunda her zaman sorabilirsiniz."
-            : normQ.Contains("nasilsin") || normQ.Contains("iyi misin")
+            : normQ.Contains("nasil") || normQ.Contains("iyi misin") || normQ.Contains("iyimisin") || normQ.Contains("naber")
                 ? "Teşekkür ederim, iyiyim ve hazırım! FSMVÜ Öğrenci İşleri mevzuatı, 2026–2027 akademik takvimi veya gelen e-postalar hakkında size nasıl yardımcı olabilirim?"
                 : "Merhaba! FSMVÜ Öğrenci İşleri mevzuatı, YÖK üst kuralları, güncel duyurular veya 2026–2027 akademik takvimi hakkında sorunuzu yazabilirsiniz.";
 
         return new ChatResponseDto
         {
             AnswerMarkdown = reply,
+            MaskedAnswerMarkdown = reply,
             ModeUsed = "local",
             ModeLabel = "Hızlı Yanıt",
             IsSmallTalk = true,
             ServedFromCache = true,
-            CacheLabel = "⚡ Anlık Yanıt (Kota Harcamaz)",
+            CacheLabel = "Anlık Yanıt (Kota Harcamaz)",
             Quota = GetCurrentQuota()
         };
     }
@@ -585,7 +644,8 @@ KESİN KURALLAR:
         List<ChatTurn>? history,
         CancellationToken ct)
     {
-        await EnforceLocalRpmBucketAsync(ct);
+        var activeModelForBucket = GetActiveModelName(provider, cfg);
+        await EnforceLocalRpmBucketAsync(provider, activeModelForBucket, ct);
 
         if (provider == "gemini")
         {
@@ -604,19 +664,32 @@ KESİN KURALLAR:
             Exception? lastEx = null;
             foreach (var key in apiKeys)
             {
+                bool keyRejected = false;
                 foreach (var model in models)
                 {
+                    ct.ThrowIfCancellationRequested();
                     try
                     {
                         var (t, p, o) = await CallGeminiTextOnlyAsync(key, model, query, contextBlock, history, ct);
                         return (t, p, o, model);
                     }
-                    catch (Exception ex) when (IsRetryableCloudError(ex))
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex) when (IsAuthKeyError(ex))
+                    {
+                        lastEx = ex;
+                        keyRejected = true;
+                        break; // Bad personal/shared key -> immediately skip to next key in pool!
+                    }
+                    catch (Exception ex) when (IsRetryableCloudError(ex, ct))
                     {
                         lastEx = ex;
                         await Task.Delay(700, ct);
                     }
                 }
+                if (keyRejected) continue;
             }
             if (lastEx != null) throw lastEx;
         }
@@ -636,8 +709,17 @@ KESİN KURALLAR:
         return ("", 0, 0, "local");
     }
 
-    private static bool IsRetryableCloudError(Exception ex)
+    private static bool IsAuthKeyError(Exception ex)
     {
+        var msg = ex.Message ?? "";
+        return msg.Contains("(401)") || msg.Contains("(403)") ||
+               msg.Contains("API_KEY_INVALID", StringComparison.OrdinalIgnoreCase) ||
+               msg.Contains("PERMISSION_DENIED", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsRetryableCloudError(Exception ex, CancellationToken ct)
+    {
+        if (ct.IsCancellationRequested) return false;
         if (ex is TaskCanceledException || ex is TimeoutException) return true;
         var msg = ex.Message ?? "";
         return msg.Contains("429") || msg.Contains("503") || msg.Contains("502") ||
@@ -647,27 +729,38 @@ KESİN KURALLAR:
     }
 
     /// <summary>
-    /// Lock-free wait 15 RPM local TokenBucket rate-limiter to prevent burst 429 errors without blocking other tasks.
+    /// Lock-free wait per-model TokenBucket rate-limiter to prevent burst 429 errors without blocking other tasks.
     /// </summary>
-    private async Task EnforceLocalRpmBucketAsync(CancellationToken ct)
+    private async Task EnforceLocalRpmBucketAsync(string provider, string model, CancellationToken ct)
     {
+        var key = $"{provider}:{model}".ToLowerInvariant();
+        int maxRpm = model.Contains("hydrogen", StringComparison.OrdinalIgnoreCase) ? 9 :
+                     model.Contains("3.8-flash", StringComparison.OrdinalIgnoreCase) || model.Contains("3.6-flash", StringComparison.OrdinalIgnoreCase) ? 11 :
+                     provider.Equals("groq", StringComparison.OrdinalIgnoreCase) ? 28 : 14;
+
         while (true)
         {
             TimeSpan wait = TimeSpan.Zero;
             await _rpmLock.WaitAsync(ct);
             try
             {
-                var now = DateTime.UtcNow;
-                while (_recentCloudCallsUtc.Count > 0 && (now - _recentCloudCallsUtc.Peek()).TotalSeconds >= 60)
-                    _recentCloudCallsUtc.Dequeue();
-
-                if (_recentCloudCallsUtc.Count < 14)
+                if (!_recentCloudCallsByModel.TryGetValue(key, out var queue))
                 {
-                    _recentCloudCallsUtc.Enqueue(now);
+                    queue = new Queue<DateTime>();
+                    _recentCloudCallsByModel[key] = queue;
+                }
+
+                var now = DateTime.UtcNow;
+                while (queue.Count > 0 && (now - queue.Peek()).TotalSeconds >= 60)
+                    queue.Dequeue();
+
+                if (queue.Count < maxRpm)
+                {
+                    queue.Enqueue(now);
                     return;
                 }
 
-                var oldest = _recentCloudCallsUtc.Peek();
+                var oldest = queue.Peek();
                 wait = TimeSpan.FromSeconds(61) - (now - oldest);
                 if (wait < TimeSpan.FromMilliseconds(200)) wait = TimeSpan.FromMilliseconds(200);
             }
@@ -768,7 +861,7 @@ KESİN KURALLAR:
 
         if (calendarMatches.Count > 0 && (isDateQuestion || topChunks.Count == 0))
         {
-            sb.AppendLine("### 📅 2026–2027 Akademik Takvim Kayıtları");
+            sb.AppendLine("### 2026–2027 Akademik Takvim Kayıtları");
             foreach (var ev in calendarMatches.Take(5))
                 sb.AppendLine($"- **{ev.Title}:** `{ev.DisplayDate}` *({ev.Period}{ComputeDaysCountdown(ev.StartDate, ev.EndDate)})*");
             sb.AppendLine();
@@ -776,7 +869,7 @@ KESİN KURALLAR:
 
         if (topChunks.Count > 0)
         {
-            sb.AppendLine("### 📖 Resmî Mevzuat Dayanakları (Normlar Hiyerarşisine Göre)");
+            sb.AppendLine("### Resmî Mevzuat Dayanakları (Normlar Hiyerarşisine Göre)");
             var qTerms = KnowledgeBaseService.TokenizeAndStem(question, dropStopWords: true).Distinct().ToList();
             int shown = 0;
 

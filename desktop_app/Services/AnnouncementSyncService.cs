@@ -18,7 +18,13 @@ namespace FsmvuMevzuatAsistani.Services;
 /// </summary>
 public sealed class AnnouncementSyncService
 {
-    private static readonly HttpClient Http = new()
+    private static readonly JsonSerializerOptions ReadJsonOpts = new() { PropertyNameCaseInsensitive = true };
+    private static readonly JsonSerializerOptions WriteJsonOpts = new() { WriteIndented = true };
+
+    private static readonly HttpClient Http = new(new SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+    })
     {
         Timeout = TimeSpan.FromSeconds(22)
     };
@@ -117,12 +123,11 @@ public sealed class AnnouncementSyncService
     {
         lock (_lock)
         {
-            var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
             if (File.Exists(_cachePath))
             {
                 try
                 {
-                    var cached = JsonSerializer.Deserialize<AnnouncementCache>(File.ReadAllText(_cachePath, Encoding.UTF8), opts);
+                    var cached = JsonSerializer.Deserialize<AnnouncementCache>(File.ReadAllText(_cachePath, Encoding.UTF8), ReadJsonOpts);
                     if (cached is not null && cached.Items.Count > 0)
                     {
                         cached.Items = FilterAndSortItems(cached.Items);
@@ -137,7 +142,7 @@ public sealed class AnnouncementSyncService
             {
                 try
                 {
-                    var seed = JsonSerializer.Deserialize<AnnouncementCache>(File.ReadAllText(_prebuiltPath, Encoding.UTF8), opts)
+                    var seed = JsonSerializer.Deserialize<AnnouncementCache>(File.ReadAllText(_prebuiltPath, Encoding.UTF8), ReadJsonOpts)
                         ?? new AnnouncementCache();
                     seed.Items = FilterAndSortItems(seed.Items);
                     Cache = seed;
@@ -147,17 +152,73 @@ public sealed class AnnouncementSyncService
         }
     }
 
+    public static string DecodeHtmlDeep(string? input)
+    {
+        if (string.IsNullOrEmpty(input)) return "";
+        string cur = input;
+        for (int i = 0; i < 3; i++)
+        {
+            var next = WebUtility.HtmlDecode(cur)
+                .Replace("&gbreve;", "ğ", StringComparison.Ordinal)
+                .Replace("&Gbreve;", "Ğ", StringComparison.Ordinal)
+                .Replace("&scedil;", "ş", StringComparison.Ordinal)
+                .Replace("&Scedil;", "Ş", StringComparison.Ordinal)
+                .Replace("&imath;", "ı", StringComparison.Ordinal)
+                .Replace("&inodot;", "ı", StringComparison.Ordinal)
+                .Replace("&Idot;", "İ", StringComparison.Ordinal)
+                .Replace("&Dot;", "İ", StringComparison.Ordinal)
+                .Replace('\u00A0', ' ');
+            if (next == cur) break;
+            cur = next;
+        }
+        return cur.Normalize(NormalizationForm.FormC);
+    }
+
+    private static void NormalizeAndSanitizeItem(AnnouncementItem item)
+    {
+        item.Title = Regex.Replace(DecodeHtmlDeep(item.Title), @"\s+", " ").Trim();
+        item.Summary = Regex.Replace(DecodeHtmlDeep(item.Summary), @"\s+", " ").Trim();
+        item.Category = Regex.Replace(DecodeHtmlDeep(item.Category), @"\s+", " ").Trim();
+        item.DateDisplay = Regex.Replace(DecodeHtmlDeep(item.DateDisplay), @"\s+", " ").Trim();
+        item.Content = DecodeHtmlDeep(item.Content).Trim();
+
+        if (!string.IsNullOrEmpty(item.Summary) && item.Summary.StartsWith("niversitemiz", StringComparison.Ordinal))
+            item.Summary = "Ü" + item.Summary;
+
+        var baseUri = Uri.TryCreate(item.Url, UriKind.Absolute, out var u) &&
+                      (u.Scheme == Uri.UriSchemeHttp || u.Scheme == Uri.UriSchemeHttps)
+            ? u
+            : new Uri("https://ogrenci.fsm.edu.tr/");
+
+        if (string.IsNullOrWhiteSpace(item.HtmlContent))
+        {
+            item.HtmlContent = $"<p>{WebUtility.HtmlEncode(string.IsNullOrWhiteSpace(item.Content) ? item.Summary : item.Content).Replace("\n", "<br/>")}</p>";
+        }
+        else
+        {
+            item.HtmlContent = SanitizeAnnouncementHtml(item.HtmlContent, baseUri);
+        }
+
+        if (item.AttachmentPdfUrls is not null)
+        {
+            item.AttachmentPdfUrls = item.AttachmentPdfUrls
+                .Where(uStr => Uri.TryCreate(uStr, UriKind.Absolute, out var pu) &&
+                               (pu.Scheme == Uri.UriSchemeHttp || pu.Scheme == Uri.UriSchemeHttps))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+    }
+
     /// <summary>
     /// Merges announcements produced by the 7/24 Google Apps Script Shared Drive bot (guncel_duyurular.json),
-    /// preserving rich local HTML tables & PDF attachments instead of overwriting them, and sanitizing all imported HTML.
+    /// deep-decoding HTML entities, preserving rich local HTML tables & PDF attachments, and sanitizing all HTML.
     /// </summary>
     public int ImportFromSharedDriveJson(string json)
     {
         if (string.IsNullOrWhiteSpace(json)) return 0;
         try
         {
-            var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-            var incoming = JsonSerializer.Deserialize<AnnouncementCache>(json, opts);
+            var incoming = JsonSerializer.Deserialize<AnnouncementCache>(json, ReadJsonOpts);
             if (incoming?.Items == null || incoming.Items.Count == 0) return 0;
 
             lock (_lock)
@@ -170,29 +231,29 @@ public sealed class AnnouncementSyncService
                 var merged = new List<AnnouncementItem>();
                 foreach (var item in incoming.Items)
                 {
-                    if (item == null || !IsHigherEdRelevant(item.Title, item.Summary, item.SourceBoard))
+                    if (item == null) continue;
+                    NormalizeAndSanitizeItem(item);
+                    if (!IsHigherEdRelevant(item.Title ?? "", item.Summary ?? "", item.SourceBoard ?? ""))
                         continue;
 
                     var baseUri = Uri.TryCreate(item.Url, UriKind.Absolute, out var u) ? u : new Uri("https://ogrenci.fsm.edu.tr/");
                     var urlKey = (item.Url ?? "").TrimEnd('/').ToLowerInvariant();
 
-                    if (!string.IsNullOrWhiteSpace(item.HtmlContent))
-                        item.HtmlContent = SanitizeAnnouncementHtml(item.HtmlContent, baseUri);
-
                     if (existingByUrl.TryGetValue(urlKey, out var existing))
                     {
-                        // Keep richer desktop HTML tables and PDF links if Shared Drive item is lighter
+                        NormalizeAndSanitizeItem(existing);
                         if ((existing.HtmlContent?.Length ?? 0) > (item.HtmlContent?.Length ?? 0))
                             item.HtmlContent = SanitizeAnnouncementHtml(existing.HtmlContent!, baseUri);
                         if ((existing.AttachmentPdfUrls?.Count ?? 0) > (item.AttachmentPdfUrls?.Count ?? 0))
                             item.AttachmentPdfUrls = existing.AttachmentPdfUrls!;
                         if ((existing.Content?.Length ?? 0) > (item.Content?.Length ?? 0))
                             item.Content = existing.Content!;
+                        if (!string.IsNullOrWhiteSpace(existing.Summary) && existing.Summary.Length > (item.Summary?.Length ?? 0) && !existing.Summary.Contains('&'))
+                            item.Summary = existing.Summary;
                     }
                     merged.Add(item);
                 }
 
-                // Retain existing desktop items not present in Shared Drive batch
                 merged.AddRange(Cache.Items);
                 var clean = FilterAndSortItems(merged);
                 Cache = new AnnouncementCache
@@ -214,8 +275,10 @@ public sealed class AnnouncementSyncService
     {
         try
         {
-            var json = JsonSerializer.Serialize(Cache, new JsonSerializerOptions { WriteIndented = true });
-            File.WriteAllText(_cachePath, json, new UTF8Encoding(false));
+            var json = JsonSerializer.Serialize(Cache, WriteJsonOpts);
+            var tmp = _cachePath + ".tmp";
+            File.WriteAllText(tmp, json, new UTF8Encoding(false));
+            File.Move(tmp, _cachePath, overwrite: true);
         }
         catch { }
     }
@@ -250,6 +313,7 @@ public sealed class AnnouncementSyncService
 
             int updated = 0;
             var freshItems = new List<AnnouncementItem>();
+            var toFetch = new List<(string Url, string FallbackTitle, string Board)>();
 
             foreach (var (url, fallbackTitle, board) in discoveredFsm)
             {
@@ -258,17 +322,32 @@ public sealed class AnnouncementSyncService
 
                 if (existingByUrl.TryGetValue(url, out var cached) &&
                     !string.IsNullOrWhiteSpace(cached.HtmlContent) &&
-                    !(cached.Summary ?? "").StartsWith("niversitemiz", StringComparison.Ordinal))
+                    !(cached.Summary ?? "").StartsWith("niversitemiz", StringComparison.Ordinal) &&
+                    !(cached.Summary ?? "").Contains("&ouml;", StringComparison.OrdinalIgnoreCase) &&
+                    !(cached.Summary ?? "").Contains("&uuml;", StringComparison.OrdinalIgnoreCase))
                 {
                     freshItems.Add(cached);
                     continue;
                 }
+                toFetch.Add((url, fallbackTitle, board));
+            }
 
-                var detail = await FetchFsmDetailAsync(url, fallbackTitle, board, ct);
-                if (detail is not null && IsHigherEdRelevant(detail.Title, detail.Summary, detail.SourceBoard))
+            using (var sem = new SemaphoreSlim(4, 4))
+            {
+                var detailTasks = toFetch.Select(async item =>
                 {
-                    freshItems.Add(detail);
-                    updated++;
+                    await sem.WaitAsync(ct);
+                    try { return await FetchFsmDetailAsync(item.Url, item.FallbackTitle, item.Board, ct); }
+                    finally { sem.Release(); }
+                });
+                var details = await Task.WhenAll(detailTasks);
+                foreach (var detail in details)
+                {
+                    if (detail is not null && IsHigherEdRelevant(detail.Title, detail.Summary, detail.SourceBoard))
+                    {
+                        freshItems.Add(detail);
+                        updated++;
+                    }
                 }
             }
 
@@ -322,16 +401,14 @@ public sealed class AnnouncementSyncService
         var seenUrlKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var item in items
-            .Where(x => x != null && IsHigherEdRelevant(x.Title, x.Summary, x.SourceBoard))
+            .Where(x => x != null)
             .OrderByDescending(x => x.SourceBoard == "Öğrenci İşleri")
             .ThenByDescending(x => x.SourceBoard == "FSMVÜ Genel")
             .ThenByDescending(x => x.DateIso))
         {
-            // Repair legacy broken summary prefix ("niversitemiz") if present
-            if (!string.IsNullOrEmpty(item.Summary) && item.Summary.StartsWith("niversitemiz", StringComparison.Ordinal))
-                item.Summary = "Ü" + item.Summary;
-            if (string.IsNullOrWhiteSpace(item.HtmlContent))
-                item.HtmlContent = $"<p>{WebUtility.HtmlEncode(item.Content ?? item.Summary ?? item.Title)}</p>";
+            NormalizeAndSanitizeItem(item);
+            if (!IsHigherEdRelevant(item.Title, item.Summary, item.SourceBoard))
+                continue;
 
             var pathKey = Uri.TryCreate(item.Url, UriKind.Absolute, out var u)
                 ? (u.Host.EndsWith("fsm.edu.tr", StringComparison.OrdinalIgnoreCase)
@@ -369,8 +446,10 @@ public sealed class AnnouncementSyncService
 
             foreach (Match m in DuyuruLinkRegex.Matches(html))
             {
-                var href = WebUtility.HtmlDecode(m.Groups[1].Value).Trim();
+                var href = DecodeHtmlDeep(m.Groups[1].Value).Trim();
                 if (!Uri.TryCreate(baseUri, href, out var absUri)) continue;
+                if (absUri.Scheme != Uri.UriSchemeHttps && absUri.Scheme != Uri.UriSchemeHttp) continue;
+                if (!absUri.Host.EndsWith("fsm.edu.tr", StringComparison.OrdinalIgnoreCase)) continue;
                 var fullUrl = absUri.GetLeftPart(UriPartial.Path);
                 var pathKey = absUri.AbsolutePath.TrimEnd('/').ToLowerInvariant();
                 if (!seen.Add(pathKey)) continue;
@@ -462,8 +541,10 @@ public sealed class AnnouncementSyncService
             foreach (Match m in YokAnnLinkRegex.Matches(html))
             {
                 if (results.Count >= limit) break;
-                var href = WebUtility.HtmlDecode(m.Groups[1].Value).Trim();
+                var href = DecodeHtmlDeep(m.Groups[1].Value).Trim();
                 if (!Uri.TryCreate(baseUri, href, out var absUri)) continue;
+                if (absUri.Scheme != Uri.UriSchemeHttps && absUri.Scheme != Uri.UriSchemeHttp) continue;
+                if (!absUri.Host.EndsWith("yok.gov.tr", StringComparison.OrdinalIgnoreCase)) continue;
                 var fullUrl = absUri.GetLeftPart(UriPartial.Path);
                 if (!seen.Add(fullUrl)) continue;
 
@@ -477,7 +558,7 @@ public sealed class AnnouncementSyncService
                     continue;
                 }
 
-                string bodyHtml = $"<p>{WebUtility.HtmlEncode(title)}</p><p><a class=\"ann-file-link\" href=\"{WebUtility.HtmlEncode(fullUrl)}\" target=\"_blank\" rel=\"noopener noreferrer\">YÖK Resmî Duyurusunu Aç ↗</a></p>";
+                string bodyHtml = $"<p>{WebUtility.HtmlEncode(title)}</p><p><a class=\"ann-file-link\" href=\"{WebUtility.HtmlEncode(fullUrl)}\" target=\"_blank\" rel=\"noopener noreferrer\">YÖK Resmî Duyurusunu Aç</a></p>";
                 string cleanText = title;
                 var pdfs = new List<string>();
                 try
@@ -540,7 +621,7 @@ public sealed class AnnouncementSyncService
                 var isPdf = href.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase);
                 var bodyHtml = $"<p><strong>Resmî Gazete Kaydı ({WebUtility.HtmlEncode(dateDisp)}):</strong></p>" +
                                $"<p>{WebUtility.HtmlEncode(title)}</p>" +
-                               $"<p><a class=\"ann-file-link\" href=\"{WebUtility.HtmlEncode(href)}\" target=\"_blank\" rel=\"noopener noreferrer\">📄 Resmî Gazete Tam Metnini Aç ↗</a></p>";
+                               $"<p><a class=\"ann-file-link\" href=\"{WebUtility.HtmlEncode(href)}\" target=\"_blank\" rel=\"noopener noreferrer\">Resmî Gazete Tam Metnini Aç</a></p>";
 
                 results.Add(new AnnouncementItem
                 {
@@ -647,6 +728,16 @@ public sealed class AnnouncementSyncService
                 return $"<img src=\"{WebUtility.HtmlEncode(abs.ToString())}\" referrerpolicy=\"no-referrer\" loading=\"lazy\" />";
             }
 
+            if (tag == "td" || tag == "th")
+            {
+                var sbCell = new StringBuilder("<").Append(tag);
+                var colM = Regex.Match(attrs, @"\bcolspan\s*=\s*[""']?(\d{1,2})[""']?", RegexOptions.IgnoreCase);
+                if (colM.Success) sbCell.Append(" colspan=\"").Append(colM.Groups[1].Value).Append('"');
+                var rowM = Regex.Match(attrs, @"\browspan\s*=\s*[""']?(\d{1,2})[""']?", RegexOptions.IgnoreCase);
+                if (rowM.Success) sbCell.Append(" rowspan=\"").Append(rowM.Groups[1].Value).Append('"');
+                return sbCell.Append('>').ToString();
+            }
+
             return $"<{tag}>";
         }, RegexOptions.IgnoreCase | RegexOptions.Singleline);
 
@@ -731,7 +822,7 @@ public sealed class AnnouncementSyncService
     {
         if (string.IsNullOrWhiteSpace(html)) return "";
         var noTags = Regex.Replace(html, @"<[^>]+>", " ");
-        var decoded = WebUtility.HtmlDecode(noTags);
+        var decoded = DecodeHtmlDeep(noTags);
         return Regex.Replace(decoded, @"\s+", " ").Trim();
     }
 }

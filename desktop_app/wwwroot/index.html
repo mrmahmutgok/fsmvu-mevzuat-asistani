@@ -3,95 +3,149 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https://app.fsmvu.local; script-src 'self' https://app.fsmvu.local; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://app.fsmvu.local https://imzalar.fsmvu.local; frame-src https://kaynaklar.fsmvu.local https://kullanici.fsmvu.local about: blob:; connect-src 'self';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https://app.fsmvu.local; script-src 'self' https://app.fsmvu.local; style-src 'self' 'unsafe-inline'; font-src 'self' https://app.fsmvu.local; img-src 'self' data: https://app.fsmvu.local https://imzalar.fsmvu.local; frame-src https://kaynaklar.fsmvu.local https://kullanici.fsmvu.local about:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none';" />
   <title>FSMVÜ Öğrenci İşleri — Mevzuat ve Prosedür Asistanı</title>
   <script src="theme-init.js"></script>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="app-shell">
-    <!-- Left Corporate Sidebar -->
-    <aside class="sidebar" aria-label="Ana uygulama menüsü">
-      <div class="sidebar-brand">
+  <!-- Inline Monochrome SF-Symbols / Lucide Vector Sprite (1.65px rounded strokes, zero system emojis) -->
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none;" aria-hidden="true">
+    <symbol id="ic-chat" viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></symbol>
+    <symbol id="ic-mail" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2.5"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></symbol>
+    <symbol id="ic-calc" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2.5"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="10" x2="8.01" y2="10"/><line x1="12" y1="10" x2="12.01" y2="10"/><line x1="16" y1="10" x2="16.01" y2="10"/><line x1="8" y1="14" x2="8.01" y2="14"/><line x1="12" y1="14" x2="12.01" y2="14"/><line x1="16" y1="14" x2="16.01" y2="14"/><line x1="8" y1="18" x2="12" y2="18"/><line x1="16" y1="18" x2="16.01" y2="18"/></symbol>
+    <symbol id="ic-bell" viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></symbol>
+    <symbol id="ic-book" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></symbol>
+    <symbol id="ic-calendar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2.5"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></symbol>
+    <symbol id="ic-cloud" viewBox="0 0 24 24"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></symbol>
+    <symbol id="ic-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="ic-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+    <symbol id="ic-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7.5"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></symbol>
+    <symbol id="ic-moon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></symbol>
+    <symbol id="ic-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+    <symbol id="ic-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="ic-eye-off" viewBox="0 0 24 24"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" y1="2" x2="22" y2="22"/></symbol>
+    <symbol id="ic-bolt" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></symbol>
+    <symbol id="ic-sidebar" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2.5"/><line x1="9" y1="3" x2="9" y2="21"/></symbol>
+    <symbol id="ic-panel-right" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2.5"/><line x1="15" y1="3" x2="15" y2="21"/></symbol>
+    <symbol id="ic-plus" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></symbol>
+    <symbol id="ic-trash" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+    <symbol id="ic-send" viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></symbol>
+    <symbol id="ic-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2.5"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></symbol>
+    <symbol id="ic-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+    <symbol id="ic-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></symbol>
+    <symbol id="ic-external" viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></symbol>
+    <symbol id="ic-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></symbol>
+    <symbol id="ic-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></symbol>
+    <symbol id="ic-folder" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></symbol>
+    <symbol id="ic-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></symbol>
+    <symbol id="ic-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></symbol>
+    <symbol id="ic-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+    <symbol id="ic-unlock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></symbol>
+    <symbol id="ic-pen" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></symbol>
+    <symbol id="ic-sparkles" viewBox="0 0 24 24"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3Z"/></symbol>
+    <symbol id="ic-inbox" viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+    <symbol id="ic-scissors" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></symbol>
+    <symbol id="ic-x" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></symbol>
+    <symbol id="ic-minus" viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/></symbol>
+    <symbol id="ic-square" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/></symbol>
+    <symbol id="ic-restore" viewBox="0 0 24 24"><rect x="3" y="7" width="14" height="14" rx="2"/><path d="M7 7V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-2"/></symbol>
+    <symbol id="ic-check" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></symbol>
+    <symbol id="ic-sliders" viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></symbol>
+    <symbol id="ic-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></symbol>
+    <symbol id="ic-paperclip" viewBox="0 0 24 24"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></symbol>
+    <symbol id="ic-save" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></symbol>
+  </svg>
+
+  <div class="app-shell" id="appShell">
+    <!-- Left Apple / Liquid Glass Frosted Sidebar -->
+    <aside class="sidebar" id="mainSidebar" aria-label="Ana uygulama menüsü">
+      <div class="sidebar-brand" data-drag-region="true">
         <img src="assets/fsmvu-logo.png" alt="FSMVÜ Resmî Logosu" class="sidebar-logo" />
         <div class="sidebar-brand-text">
           <span class="sidebar-uni">FSMVÜ · 1471</span>
           <strong class="sidebar-title">Mevzuat Asistanı</strong>
           <span class="sidebar-sub">Öğrenci İşleri Direktörlüğü</span>
         </div>
+        <button type="button" class="rail-collapse-btn" id="sidebarCollapseBtn" title="Menüyü daralt / genişlet" aria-label="Menüyü daralt veya genişlet">
+          <svg class="ico"><use href="#ic-sidebar"></use></svg>
+        </button>
       </div>
 
       <nav class="sidebar-nav">
-        <button type="button" class="side-nav-btn active" data-tab="asistan">
-          <span class="nav-ico" aria-hidden="true">💬</span>
+        <div class="nav-group-label">ÇALIŞMA ALANI</div>
+        <button type="button" class="side-nav-btn active" data-tab="asistan" title="Yapay Zekâ Asistanı" aria-label="Yapay Zekâ Asistanı">
+          <span class="nav-ico" aria-hidden="true"><svg class="ico"><use href="#ic-chat"></use></svg></span>
           <span class="nav-lbl">Yapay Zekâ Asistanı</span>
-          <span class="nav-pill red">Canlı</span>
+          <span class="live-dot-badge" title="Canlı"></span>
         </button>
-        <button type="button" class="side-nav-btn" data-tab="eposta">
-          <span class="nav-ico" aria-hidden="true">✉️</span>
+        <button type="button" class="side-nav-btn" data-tab="eposta" title="E-Posta Merkezi" aria-label="E-Posta Merkezi">
+          <span class="nav-ico" aria-hidden="true"><svg class="ico"><use href="#ic-mail"></use></svg></span>
           <span class="nav-lbl">E-Posta Merkezi</span>
           <span class="nav-pill" id="navMailBadge" style="display:none;">0</span>
         </button>
-        <button type="button" class="side-nav-btn" data-tab="hesaplayicilar">
-          <span class="nav-ico" aria-hidden="true">🧮</span>
-          <span class="nav-lbl">ÖİDB Hesaplayıcılar</span>
-          <span class="nav-pill">4</span>
-        </button>
-        <button type="button" class="side-nav-btn" data-tab="duyurular">
-          <span class="nav-ico" aria-hidden="true">📢</span>
+
+        <div class="nav-group-label">MEVZUAT VE BİLGİ</div>
+        <button type="button" class="side-nav-btn" data-tab="duyurular" title="Güncel Duyurular">
+          <span class="nav-ico" aria-hidden="true"><svg class="ico"><use href="#ic-bell"></use></svg></span>
           <span class="nav-lbl">Güncel Duyurular</span>
-          <span class="nav-pill gold" id="navAnnCount">0</span>
+          <span class="nav-pill" id="navAnnCount">0</span>
         </button>
-        <button type="button" class="side-nav-btn" data-tab="kutuphane">
-          <span class="nav-ico" aria-hidden="true">📚</span>
+        <button type="button" class="side-nav-btn" data-tab="kutuphane" title="Mevzuat Kütüphanesi">
+          <span class="nav-ico" aria-hidden="true"><svg class="ico"><use href="#ic-book"></use></svg></span>
           <span class="nav-lbl">Mevzuat Kütüphanesi</span>
           <span class="nav-pill" id="navDocCount">67</span>
         </button>
-        <button type="button" class="side-nav-btn" data-tab="takvim">
-          <span class="nav-ico" aria-hidden="true">📅</span>
+        <button type="button" class="side-nav-btn" data-tab="takvim" title="2026–2027 Takvim">
+          <span class="nav-ico" aria-hidden="true"><svg class="ico"><use href="#ic-calendar"></use></svg></span>
           <span class="nav-lbl">2026–2027 Takvim</span>
           <span class="nav-pill" id="navCalCount">90</span>
         </button>
-        <button type="button" class="side-nav-btn" data-tab="kaynaklar">
-          <span class="nav-ico" aria-hidden="true">☁️</span>
-          <span class="nav-lbl">Ortak Drive &amp; Kaynaklar</span>
+        <button type="button" class="side-nav-btn" data-tab="hesaplayicilar" title="ÖİDB Hesaplayıcılar">
+          <span class="nav-ico" aria-hidden="true"><svg class="ico"><use href="#ic-calc"></use></svg></span>
+          <span class="nav-lbl">ÖİDB Hesaplayıcılar</span>
+          <span class="nav-pill">4</span>
         </button>
-        <button type="button" class="side-nav-btn" data-tab="kvkk">
-          <span class="nav-ico" aria-hidden="true">🛡️</span>
-          <span class="nav-lbl">Harici Metin Maskele</span>
+
+        <div class="nav-group-label">YÖNETİM</div>
+        <button type="button" class="side-nav-btn" data-tab="kaynaklar" title="Ortak Drive ve Kaynaklar">
+          <span class="nav-ico" aria-hidden="true"><svg class="ico"><use href="#ic-cloud"></use></svg></span>
+          <span class="nav-lbl">Ortak Drive</span>
         </button>
-        <button type="button" class="side-nav-btn" data-tab="ayarlar">
-          <span class="nav-ico" aria-hidden="true">⚙️</span>
-          <span class="nav-lbl">Ayarlar &amp; İmza</span>
+        <button type="button" class="side-nav-btn" data-tab="kvkk" title="Harici Metin Maskeleyici">
+          <span class="nav-ico" aria-hidden="true"><svg class="ico"><use href="#ic-shield"></use></svg></span>
+          <span class="nav-lbl">Harici Maskeleyici</span>
+        </button>
+        <button type="button" class="side-nav-btn" data-tab="ayarlar" title="Ayarlar ve İmza">
+          <span class="nav-ico" aria-hidden="true"><svg class="ico"><use href="#ic-settings"></use></svg></span>
+          <span class="nav-lbl">Ayarlar ve İmza</span>
         </button>
       </nav>
 
-      <div class="sidebar-quick-nb">
-        <button type="button" class="btn-sidebar-pers" id="sideOpenFsmMailBtn" title="Kurumsal @fsm.edu.tr Webmail">
-          🌐 FSMVÜ Webmail ↗
-        </button>
-        <button type="button" class="btn-sidebar-pers" id="sideOpenNotebookBtn" title="Kurumsal Ortak NotebookLM">
-          📓 Ortak NotebookLM ↗
-        </button>
-      </div>
-
+      <!-- Single Compact Apple-style User & Quick-Links Profile Capsule -->
       <div class="sidebar-footer">
-        <div class="engine-status-card" id="sidebarEngineCard" title="Ayarları aç">
-          <span class="status-dot ok" id="engineStatusDot"></span>
-          <div class="engine-status-text">
-            <div class="engine-status-title" id="engineStatusTitle">Mevzuat Motoru</div>
-            <div class="engine-status-sub" id="engineStatusSub">Çevrimdışı Hazır</div>
+        <div class="profile-capsule" id="sidebarEngineCard" title="Ayarlar ve motor durumu">
+          <div class="profile-avatar">
+            <span>MG</span>
+            <span class="status-dot ok" id="engineStatusDot"></span>
+          </div>
+          <div class="profile-meta">
+            <div class="profile-name">Mahmut GÖK</div>
+            <div class="profile-role" id="engineStatusTitle">Mevzuat Motoru</div>
+            <div class="profile-sub" id="engineStatusSub">Çevrimdışı Hazır</div>
           </div>
         </div>
-        <div class="sidebar-author-credit">
-          <div class="author-line-main"><strong>Mahmut GÖK</strong></div>
-          <div class="author-line-sub">Öğrenci İşleri Büro Görevlisi</div>
-          <div class="author-line-sub" style="opacity:0.78;">Dijitalleştirme ve Teknoloji Süreçleri</div>
+        <div class="profile-quick-row">
+          <button type="button" class="quick-pill-btn" id="sideOpenFsmMailBtn" title="Kurumsal @fsm.edu.tr Webmail">
+            <svg class="ico ico-xs"><use href="#ic-globe"></use></svg>
+            <span>Webmail</span>
+          </button>
+          <button type="button" class="quick-pill-btn" id="sideOpenNotebookBtn" title="Kurumsal Ortak NotebookLM">
+            <svg class="ico ico-xs"><use href="#ic-book"></use></svg>
+            <span>NotebookLM</span>
+          </button>
         </div>
-        <div class="sidebar-version" id="sidebarVersion">Sürüm 1.0.0 · Doğrulanmış Kurumsal Sürüm</div>
+        <div class="sidebar-version" id="sidebarVersion">v1.0.0 · Öğrenci İşleri Büro Görevlisi</div>
       </div>
     </aside>
 
@@ -109,29 +163,73 @@
             <span id="updateProgressText">İndiriliyor...</span>
             <div class="update-progress-track"><div class="update-progress-fill" id="updateProgressFill"></div></div>
           </div>
-          <button type="button" class="btn btn-red btn-sm" id="updateInstallNowBtn">⬇️ Şimdi Güncelle</button>
-          <button type="button" class="btn btn-outline btn-sm" id="updateReleasePageBtn">Detaylar ↗</button>
-          <button type="button" class="btn btn-outline btn-icon-sm" id="updateDismissBtn" title="Şimdilik gizle">✕</button>
+          <button type="button" class="btn btn-red btn-sm" id="updateInstallNowBtn">
+            <svg class="ico ico-sm"><use href="#ic-download"></use></svg>
+            <span>Şimdi Güncelle</span>
+          </button>
+          <button type="button" class="btn btn-outline btn-sm" id="updateReleasePageBtn">
+            <span>Detaylar</span>
+            <svg class="ico ico-xs"><use href="#ic-external"></use></svg>
+          </button>
+          <button type="button" class="btn btn-outline btn-icon-sm" id="updateDismissBtn" title="Şimdilik gizle">
+            <svg class="ico ico-sm"><use href="#ic-x"></use></svg>
+          </button>
         </div>
       </div>
 
-      <header class="topbar">
-        <div class="topbar-left">
-          <h1 class="topbar-heading" id="topbarHeading">Yapay Zekâ Mevzuat Asistanı</h1>
+      <!-- Integrated Floating Liquid Glass Header + Custom Win10/11 Chrome -->
+      <header class="topbar" data-drag-region="true">
+        <div class="topbar-left" data-drag-region="true">
+          <span class="topbar-breadcrumb" id="topbarHeading">Yapay Zekâ Asistanı</span>
         </div>
-        <div class="topbar-right">
+
+        <div class="topbar-center">
           <div class="topbar-search">
-            <span class="topbar-search-ico" aria-hidden="true">🔍</span>
-            <input type="text" id="topQuickSearch" placeholder="Ara: Mevzuat, madde, takvim... (Ctrl+K)" autocomplete="off" />
+            <span class="topbar-search-ico" aria-hidden="true"><svg class="ico ico-sm"><use href="#ic-search"></use></svg></span>
+            <input type="text" id="topQuickSearch" placeholder="Ara: Mevzuat, madde, takvim..." autocomplete="off" />
+            <kbd class="kbd-hint">Ctrl K</kbd>
           </div>
-          <button type="button" class="btn btn-outline btn-sm" id="topDarkModeBtn" title="Koyu / Açık tema değiştir">🌙 Koyu Mod</button>
-          <button type="button" class="btn btn-outline btn-sm" id="topPrivacyToggleBtn" title="Kısayol: Ctrl+Shift+H — Banko başında kişisel verileri tek tıkla bulanıklaştırır">👁️ Ekran Gizliliği</button>
+        </div>
+
+        <div class="topbar-right">
           <div class="topbar-chat-controls" id="topbarChatControls">
             <select id="chatHistorySelect" class="history-select" title="Önceki sohbetler" aria-label="Önceki sohbetler">
               <option value="">Sohbet Geçmişi</option>
             </select>
-            <button type="button" class="btn btn-outline btn-icon-sm" id="topClearSessionBtn" title="Seçili sohbeti sil" style="display:none;">🗑️</button>
-            <button type="button" class="btn btn-teal-soft btn-sm" id="topNewChatBtn">+ Yeni Sohbet</button>
+            <button type="button" class="glass-ico-btn" id="topClearSessionBtn" title="Seçili sohbeti sil" style="display:none;">
+              <svg class="ico ico-sm"><use href="#ic-trash"></use></svg>
+            </button>
+            <button type="button" class="btn btn-teal-soft btn-sm" id="topNewChatBtn">
+              <svg class="ico ico-sm"><use href="#ic-plus"></use></svg>
+              <span>Yeni Sohbet</span>
+            </button>
+            <button type="button" class="glass-ico-btn rail-toggle-btn" id="chatRailToggleBtn" title="Yaklaşan tarihler ve duyurular panelini aç/kapat">
+              <svg class="ico ico-sm"><use href="#ic-panel-right"></use></svg>
+            </button>
+          </div>
+
+          <div class="topbar-glass-capsule">
+            <button type="button" class="glass-ico-btn" id="topDarkModeBtn" title="Koyu / Açık tema değiştir">
+              <svg class="ico ico-sm" id="topDarkModeIcon"><use href="#ic-moon"></use></svg>
+            </button>
+            <button type="button" class="glass-ico-btn" id="topPerfModeBtn" title="Performans Modu (Hafif / Cam)">
+              <svg class="ico ico-sm"><use href="#ic-bolt"></use></svg>
+            </button>
+            <button type="button" class="glass-ico-btn" id="topPrivacyToggleBtn" title="Ekran Gizliliği (Ctrl+Shift+H)">
+              <svg class="ico ico-sm"><use href="#ic-eye"></use></svg>
+            </button>
+          </div>
+
+          <div class="win-controls" aria-label="Pencere kontrolleri">
+            <button type="button" class="win-btn" id="winMinBtn" title="Küçült" aria-label="Küçült">
+              <svg class="ico ico-xs"><use href="#ic-minus"></use></svg>
+            </button>
+            <button type="button" class="win-btn" id="winMaxBtn" title="Büyüt / Geri Yükle" aria-label="Büyüt">
+              <svg class="ico ico-xs" id="winMaxIcon"><use href="#ic-square"></use></svg>
+            </button>
+            <button type="button" class="win-btn win-close" id="winCloseBtn" title="Kapat" aria-label="Kapat">
+              <svg class="ico ico-xs"><use href="#ic-x"></use></svg>
+            </button>
           </div>
         </div>
       </header>
@@ -143,23 +241,26 @@
         <div class="chat-layout">
           <div class="chat-main">
             <div class="chat-messages" id="chatMessages" aria-live="polite">
-              <!-- First-Launch 1-Click Corporate Sign-In Banner (shown only when not signed in) -->
+              <!-- First-Launch 1-Click Corporate Sign-In Banner -->
               <div class="onboarding-banner" id="onboardingSignInBanner" style="display:none;">
                 <div class="onboarding-banner-text">
-                  <strong>🔐 Kurumsal @fsm.edu.tr Hesabınızla Giriş Yapın</strong>
+                  <strong>Kurumsal @fsm.edu.tr Hesabınızla Giriş Yapın</strong>
                   <small>Tek tıkla giriş yaparak gelen öğrenci e-postalarını görebilir, Ortak Drive duyurularını eşitleyebilir ve kurumsal imzanızla Gmail Taslağı hazırlayabilirsiniz.</small>
                 </div>
-                <button type="button" class="btn btn-red btn-sm" id="onboardingSignInBtn">🔐 @fsm.edu.tr ile Giriş Yap</button>
+                <button type="button" class="btn btn-red btn-sm" id="onboardingSignInBtn">
+                  <svg class="ico ico-sm"><use href="#ic-lock"></use></svg>
+                  <span>@fsm.edu.tr ile Giriş Yap</span>
+                </button>
               </div>
 
               <div class="chat-welcome" id="chatWelcome">
                 <div class="welcome-top">
                   <img src="assets/fsmvu-logo.png" alt="FSMVÜ" class="welcome-logo" />
                   <div>
-                    <div class="welcome-kicker">FSMVÜ ÖĞRENCİ İŞLERİ DİREKTÖRLÜĞÜ · CANLI MEVZUAT &amp; İLETİŞİM MERKEZİ</div>
-                    <h2>Mevzuat, YÖK Üst Kuralları, Güncel Duyuru ve Prosedür Asistanı</h2>
-                    <p>
-                      Sorunuzu yazın veya <strong>Ctrl+V ile belge/ekran görüntüsü</strong> yapıştırın. Kişisel veriler bilgisayarınızdan çıkmadan otomatik gizlenir, görseller ise <strong>çevrimdışı belge okuma</strong> ile bilgisayarda metne çevrilir.
+                    <div class="editorial-kicker"><span></span>FATİH SULTAN MEHMET VAKIF ÜNİVERSİTESİ · ÖĞRENCİ İŞLERİ DİREKTÖRLÜĞÜ</div>
+                    <h1 class="editorial-title">Mevzuat, YÖK Üst Kuralları ve Prosedür Asistanı</h1>
+                    <p class="editorial-sub">
+                      Sorunuzu yazın veya <strong>Ctrl+V ile dilekçe/ekran görüntüsü</strong> yapıştırın. Kişisel veriler bilgisayarınızdan çıkmadan otomatik gizlenir, görseller çevrimdışı okunur.
                     </p>
                   </div>
                 </div>
@@ -182,100 +283,115 @@
               </div>
             </div>
 
+            <!-- Floating Liquid Glass Composer Dock -->
             <div class="chat-composer-wrap">
-              <div class="student-ctx-bar" id="studentCtxBar" aria-label="Öğrenci bağlam parametreleri">
-                <span class="ctx-label">🎯 Öğrenci Bağlamı:</span>
-                <select id="ctxLevel" class="ctx-select" title="Öğrenim Kademesi">
-                  <option value="">Kademe (Tümü)</option>
-                  <option value="Önlisans">Önlisans</option>
-                  <option value="Lisans">Lisans</option>
-                  <option value="Tezli Yüksek Lisans">Tezli YL</option>
-                  <option value="Tezsiz Yüksek Lisans">Tezsiz YL</option>
-                  <option value="Doktora">Doktora</option>
-                  <option value="Hazırlık">Hazırlık</option>
-                </select>
-                <select id="ctxEntryYear" class="ctx-select" title="Giriş Yılı">
-                  <option value="">Giriş Yılı</option>
-                  <option value="2026">2026</option>
-                  <option value="2025">2025</option>
-                  <option value="2024">2024</option>
-                  <option value="2023">2023</option>
-                  <option value="2022">2022</option>
-                  <option value="2021">2021</option>
-                  <option value="2020">2020</option>
-                  <option value="2019">2019</option>
-                  <option value="2018">2018 ve öncesi</option>
-                </select>
-                <select id="ctxChannel" class="ctx-select" title="Kayıt Kanalı">
-                  <option value="">Kayıt Kanalı</option>
-                  <option value="YKS">YKS</option>
-                  <option value="DGS">DGS</option>
-                  <option value="Yatay Geçiş">Yatay Geçiş</option>
-                  <option value="Uluslararası-YÖS">Uluslararası / YÖS</option>
-                </select>
-                <select id="ctxScholarship" class="ctx-select" title="Burs / İndirim Durumu">
-                  <option value="">Burs / İndirim</option>
-                  <option value="Tam Burslu (%100)">Tam Burslu</option>
-                  <option value="%50 İndirimli">%50 İndirimli</option>
-                  <option value="Ücretli">Ücretli</option>
-                  <option value="Engelli İndirimi">Engelli İndirimi</option>
-                </select>
-                <button type="button" class="link-btn" id="ctxResetBtn" title="Bağlamı temizle">Sıfırla</button>
-              </div>
-
-              <div class="attached-img-bar" id="attachedImgBar" style="display:none;">
-                <img id="attachedImgThumb" alt="Ekli ekran görüntüsü" />
-                <div class="attached-img-info">
-                  <strong>Belge Görseli Hazır (Çevrimdışı Okuma)</strong>
-                  <span id="attachedImgNote">🛡️ KVKK Koruması: Görsel internete gönderilmez; bilgisayarınızda metne çevrilip kişisel veriler gizlenir.</span>
+              <div class="chat-composer-dock">
+                <div class="student-ctx-bar" id="studentCtxBar" aria-label="Öğrenci bağlam parametreleri">
+                  <span class="ctx-label">
+                    <svg class="ico ico-xs"><use href="#ic-sliders"></use></svg>
+                    <span>Öğrenci Bağlamı</span>
+                  </span>
+                  <select id="ctxLevel" class="ctx-select" title="Öğrenim Kademesi">
+                    <option value="">Kademe (Tümü)</option>
+                    <option value="Önlisans">Önlisans</option>
+                    <option value="Lisans">Lisans</option>
+                    <option value="Tezli Yüksek Lisans">Tezli YL</option>
+                    <option value="Tezsiz Yüksek Lisans">Tezsiz YL</option>
+                    <option value="Doktora">Doktora</option>
+                    <option value="Hazırlık">Hazırlık</option>
+                  </select>
+                  <select id="ctxEntryYear" class="ctx-select" title="Giriş Yılı">
+                    <option value="">Giriş Yılı</option>
+                    <option value="2026">2026</option>
+                    <option value="2025">2025</option>
+                    <option value="2024">2024</option>
+                    <option value="2023">2023</option>
+                    <option value="2022">2022</option>
+                    <option value="2021">2021</option>
+                    <option value="2020">2020</option>
+                    <option value="2019">2019</option>
+                    <option value="2018">2018 ve öncesi</option>
+                  </select>
+                  <select id="ctxChannel" class="ctx-select" title="Kayıt Kanalı">
+                    <option value="">Kayıt Kanalı</option>
+                    <option value="YKS">YKS</option>
+                    <option value="DGS">DGS</option>
+                    <option value="Yatay Geçiş">Yatay Geçiş</option>
+                    <option value="Uluslararası-YÖS">Uluslararası / YÖS</option>
+                  </select>
+                  <select id="ctxScholarship" class="ctx-select" title="Burs / İndirim Durumu">
+                    <option value="">Burs / İndirim</option>
+                    <option value="Tam Burslu (%100)">Tam Burslu</option>
+                    <option value="%50 İndirimli">%50 İndirimli</option>
+                    <option value="Ücretli">Ücretli</option>
+                    <option value="Engelli İndirimi">Engelli İndirimi</option>
+                  </select>
+                  <button type="button" class="link-btn" id="ctxResetBtn" title="Bağlamı temizle">Sıfırla</button>
                 </div>
-                <button type="button" class="btn btn-outline btn-sm" id="removeAttachedImgBtn">Kaldır ✕</button>
-              </div>
 
-              <form class="chat-composer" id="chatForm">
-                <button type="button" class="btn-icon-attach" id="attachImgBtn" title="Dilekçe fotoğrafı veya ekran görüntüsü ekle (Çevrimdışı okuma + KVKK korumalı)">
-                  📷
-                </button>
-                <input type="file" id="attachImgInput" accept="image/png,image/jpeg,image/webp,image/bmp" style="display:none;" />
-                <textarea
-                  id="chatInput"
-                  rows="1"
-                  placeholder="Sorunuzu yazın veya Ctrl+V ile dilekçe/ekran görüntüsü yapıştırın (otomatik KVKK korumalı)..."
-                  autocomplete="off"
-                ></textarea>
-                <button type="button" class="btn btn-teal-soft chat-kvkk-btn" id="chatMaskInputBtn" title="Metindeki kişisel verileri hemen önizleyerek gizler">🛡️ Ön-Gizle</button>
-                <button type="submit" class="btn btn-red chat-send-btn" id="chatSendBtn">Gönder ➤</button>
-              </form>
-
-              <div class="quota-strip" id="quotaStrip">
-                <div class="quota-left">
-                  <span class="quota-mode-dot" id="quotaModeDot"></span>
-                  <span id="quotaText">Çevrimdışı Mevzuat Arama ve Anlık Hazır Cevaplar Aktif</span>
-                  <div class="quota-bar-track" id="quotaBarTrack" style="display:none;">
-                    <div class="quota-bar-fill" id="quotaBarFill"></div>
+                <div class="attached-img-bar" id="attachedImgBar" style="display:none;">
+                  <img id="attachedImgThumb" alt="Ekli ekran görüntüsü" />
+                  <div class="attached-img-info">
+                    <strong>Belge Görseli Hazır (Çevrimdışı Okuma)</strong>
+                    <span id="attachedImgNote">KVKK Koruması: Görsel internete gönderilmez; bilgisayarınızda metne çevrilip kişisel veriler gizlenir.</span>
                   </div>
+                  <button type="button" class="btn btn-outline btn-sm" id="removeAttachedImgBtn">
+                    <svg class="ico ico-xs"><use href="#ic-x"></use></svg>
+                    <span>Kaldır</span>
+                  </button>
                 </div>
-                <div class="quota-right">
-                  <button type="button" class="link-btn" id="quotaRealLinkBtn" style="display:none;">Kullanım Durumu ↗</button>
-                  <button type="button" class="link-btn" id="quotaConnectApiBtn">Ayarlar</button>
+
+                <form class="chat-composer" id="chatForm">
+                  <button type="button" class="btn-icon-attach" id="attachImgBtn" title="Dilekçe fotoğrafı veya ekran görüntüsü ekle (Çevrimdışı okuma + KVKK korumalı)">
+                    <svg class="ico"><use href="#ic-image"></use></svg>
+                  </button>
+                  <input type="file" id="attachImgInput" accept="image/png,image/jpeg,image/webp,image/bmp" style="display:none;" />
+                  <textarea
+                    id="chatInput"
+                    rows="1"
+                    placeholder="Sorunuzu yazın veya Ctrl+V ile dilekçe görseli yapıştırın (KVKK korumalı)..."
+                    autocomplete="off"
+                  ></textarea>
+                  <button type="button" class="btn btn-teal-soft chat-kvkk-btn" id="chatMaskInputBtn" title="Metindeki kişisel verileri hemen önizleyerek gizler">
+                    <svg class="ico ico-sm"><use href="#ic-shield"></use></svg>
+                    <span>Ön-Gizle</span>
+                  </button>
+                  <button type="submit" class="btn btn-red chat-send-btn" id="chatSendBtn">
+                    <span>Gönder</span>
+                    <svg class="ico ico-sm"><use href="#ic-send"></use></svg>
+                  </button>
+                </form>
+
+                <div class="quota-strip" id="quotaStrip">
+                  <div class="quota-left">
+                    <span class="quota-mode-dot" id="quotaModeDot"></span>
+                    <span id="quotaText">Çevrimdışı Mevzuat Arama ve Anlık Hazır Cevaplar Aktif</span>
+                    <div class="quota-bar-track" id="quotaBarTrack" style="display:none;">
+                      <div class="quota-bar-fill" id="quotaBarFill"></div>
+                    </div>
+                  </div>
+                  <div class="quota-right">
+                    <button type="button" class="link-btn" id="quotaRealLinkBtn" style="display:none;">Kullanım Durumu</button>
+                    <button type="button" class="link-btn" id="quotaConnectApiBtn">Ayarlar</button>
+                  </div>
                 </div>
               </div>
             </div>
           </div>
 
-          <aside class="chat-rail">
+          <aside class="chat-rail" id="chatRail">
             <div class="rail-card">
               <div class="rail-card-head">
-                <span>📅 Sıradaki 2026–2027 Tarihleri</span>
-                <button type="button" class="link-btn" data-goto="takvim">Tümü →</button>
+                <span class="rail-head-title"><svg class="ico ico-sm"><use href="#ic-calendar"></use></svg> Sıradaki 2026–2027 Tarihleri</span>
+                <button type="button" class="link-btn" data-goto="takvim">Tümü</button>
               </div>
               <div class="rail-dates" id="railUpcomingDates"></div>
             </div>
 
-            <div class="rail-card teal-tint">
+            <div class="rail-card">
               <div class="rail-card-head">
-                <span>📢 Son FSMVÜ Duyuruları</span>
-                <button type="button" class="link-btn" data-goto="duyurular">Tümü →</button>
+                <span class="rail-head-title"><svg class="ico ico-sm"><use href="#ic-bell"></use></svg> Son FSMVÜ Duyuruları</span>
+                <button type="button" class="link-btn" data-goto="duyurular">Tümü</button>
               </div>
               <div class="rail-dates" id="railLatestAnns"></div>
             </div>
@@ -291,13 +407,31 @@
           <div class="mail-toolbar">
             <div class="mail-toolbar-left">
               <span class="mail-conn-pill" id="mailConnStatusPill">Bağlı Değil</span>
-              <button type="button" class="btn btn-red btn-sm" id="mailOAuthSignInBtn">🔐 @fsm.edu.tr ile Giriş Yap</button>
-              <button type="button" class="btn btn-teal btn-sm" id="mailRefreshBtn" style="display:none;">🔄 Yenile</button>
-              <button type="button" class="btn btn-teal-soft btn-sm" id="mailSyncDriveBtn" style="display:none;">☁️ Ortak Drive</button>
+              <button type="button" class="btn btn-red btn-sm" id="mailOAuthSignInBtn">
+                <svg class="ico ico-sm"><use href="#ic-lock"></use></svg>
+                <span>@fsm.edu.tr ile Giriş Yap</span>
+              </button>
+              <button type="button" class="btn btn-teal btn-sm" id="mailRefreshBtn" style="display:none;">
+                <svg class="ico ico-sm"><use href="#ic-refresh"></use></svg>
+                <span>Yenile</span>
+              </button>
+              <button type="button" class="btn btn-outline btn-sm" id="mailSyncDriveBtn" style="display:none;">
+                <svg class="ico ico-sm"><use href="#ic-cloud"></use></svg>
+                <span>Ortak Drive</span>
+              </button>
               <div class="mail-folder-tabs" id="mailFolderTabs">
-                <button type="button" class="folder-tab active" data-folder="inbox">📥 Gelen</button>
-                <button type="button" class="folder-tab" data-folder="drafts">📝 Taslaklar</button>
-                <button type="button" class="folder-tab" data-folder="sent">📤 Gönderilen</button>
+                <button type="button" class="folder-tab active" data-folder="inbox">
+                  <svg class="ico ico-xs"><use href="#ic-inbox"></use></svg>
+                  <span>Gelen</span>
+                </button>
+                <button type="button" class="folder-tab" data-folder="drafts">
+                  <svg class="ico ico-xs"><use href="#ic-pen"></use></svg>
+                  <span>Taslaklar</span>
+                </button>
+                <button type="button" class="folder-tab" data-folder="sent">
+                  <svg class="ico ico-xs"><use href="#ic-send"></use></svg>
+                  <span>Gönderilen</span>
+                </button>
               </div>
             </div>
             <div class="mail-toolbar-right">
@@ -305,9 +439,15 @@
                 <input type="checkbox" id="mailHideSystemToggle" checked />
                 <span>Sistem Bildirimlerini Gizle</span>
               </label>
-              <input type="search" id="mailSearchInput" class="input-field input-sm" style="width:185px;" placeholder="Maillerde ara..." />
-              <button type="button" class="btn btn-outline btn-sm" id="mailQuickManualBtn">📝 Metinden Taslak</button>
-              <button type="button" class="btn btn-outline btn-sm" id="mailOpenWebBtn">🌐 Webmail ↗</button>
+              <input type="search" id="mailSearchInput" class="input-field input-sm" style="width:180px;" placeholder="Maillerde ara..." />
+              <button type="button" class="btn btn-outline btn-sm" id="mailQuickManualBtn">
+                <svg class="ico ico-xs"><use href="#ic-pen"></use></svg>
+                <span>Metinden Taslak</span>
+              </button>
+              <button type="button" class="btn btn-outline btn-sm" id="mailOpenWebBtn">
+                <svg class="ico ico-xs"><use href="#ic-external"></use></svg>
+                <span>Webmail</span>
+              </button>
               <button type="button" class="btn btn-outline btn-sm" id="mailOAuthSignOutBtn" style="display:none;">Çıkış</button>
             </div>
           </div>
@@ -317,21 +457,21 @@
           <div class="mail-split">
             <div class="mail-list-pane" id="mailListPane">
               <div class="empty-state-box">
-                <div class="empty-ico">🔐</div>
+                <div class="empty-ico"><svg class="ico ico-xl"><use href="#ic-mail"></use></svg></div>
                 <h3>@fsm.edu.tr Kurumsal E-Posta Merkezi</h3>
                 <p>
                   Ek şifre oluşturmadan tek tıkla <strong>@fsm.edu.tr</strong> kurumsal hesabınızla giriş yapın.
-                  Gelen iletileri ve <strong>PDF / Word / Excel</strong> eklerini inceleyip KVKK korumalı yanıt taslağını <strong>kurumsal imzanızla Gmail Taslaklar</strong> klasörünüze kaydedin.
+                  Gelen iletileri ve ekli belgeleri inceleyip KVKK korumalı yanıt taslağını <strong>kurumsal imzanızla Gmail Taslaklar</strong> klasörünüze kaydedin.
                 </p>
               </div>
             </div>
 
             <div class="mail-detail-pane" id="mailDetailPane">
               <div class="empty-state-box">
-                <div class="empty-ico">📝</div>
+                <div class="empty-ico"><svg class="ico ico-xl"><use href="#ic-pen"></use></svg></div>
                 <h3>İncelemek İçin Bir E-Posta Seçin</h3>
                 <p>
-                  Ortak birim adresinden (ogrenci@fsm.edu.tr) yönlendirilen iletilerde sistem grup listesine toplu yanıt oluşmasını otomatik engeller ve gerçek öğrenci adresini seçer. Son gönderim onayı daima resmî Gmail Webmail ekranınızdan yapılır.
+                  Ortak birim adresinden yönlendirilen veya iletilen öğrenci postalarında sistem grup listesine toplu yanıt oluşmasını otomatik engeller ve gerçek öğrenci adresini seçer. Son gönderim onayı daima resmî Gmail Webmail ekranınızdan yapılır.
                 </p>
               </div>
             </div>
@@ -346,15 +486,16 @@
         <div class="panel-scroll">
           <div class="section-head-row">
             <div>
-              <h2 class="section-h2"><span class="h2-light">ÖİDB</span> <span class="h2-bold">RESMÎ HESAPLAYICILAR</span></h2>
-              <p class="section-sub">Süre, burs, yatay geçiş ve not dönüşümlerini 2547 sayılı Kanun ile YÖK/FSMVÜ kurallarına göre kesin olarak hesaplayın.</p>
+              <div class="editorial-kicker"><span></span>ÖĞRENCİ İŞLERİ DİREKTÖRLÜĞÜ</div>
+              <h2 class="editorial-title">Resmî Hesaplayıcılar</h2>
+              <p class="editorial-sub">Süre, burs, yatay geçiş ve not dönüşümlerini 2547 sayılı Kanun ile YÖK/FSMVÜ kurallarına göre kesin olarak hesaplayın.</p>
             </div>
           </div>
 
           <div class="calc-grid">
             <!-- Calc 1: 2547 m.44/c Azami Süre -->
-            <div class="card-box calc-card">
-              <h3 class="card-box-title">⏳ 1. 2547 m.44/c Azami Süre &amp; Ek Sınav</h3>
+            <div class="card-box calc-card" data-calc-form="azami">
+              <h3 class="card-box-title"><svg class="ico ico-sm"><use href="#ic-calendar"></use></svg> 1. 2547 m.44/c Azami Süre ve Ek Sınav</h3>
               <div class="calc-form-grid">
                 <div class="form-row">
                   <label class="form-label" for="cAzNormal">Program Süresi</label>
@@ -367,7 +508,7 @@
                 </div>
                 <div class="form-row">
                   <label class="form-label" for="cAzEntry">Kayıt / Giriş Yılı</label>
-                  <input type="number" id="cAzEntry" class="input-field" value="2019" min="2010" max="2026" />
+                  <input type="number" id="cAzEntry" class="input-field" value="2019" min="2000" max="2026" />
                 </div>
                 <div class="form-row">
                   <label class="form-label" for="cAzPrep">Hazırlıkta Geçen Yıl</label>
@@ -375,7 +516,7 @@
                 </div>
                 <div class="form-row">
                   <label class="form-label" for="cAzFrozen">Kayıt Dondurulan Yarıyıl</label>
-                  <input type="number" id="cAzFrozen" class="input-field" value="0" min="0" max="6" />
+                  <input type="number" id="cAzFrozen" class="input-field" value="0" min="0" max="12" />
                 </div>
                 <div class="form-row span-full">
                   <label class="form-label" for="cAzFailed">Kalan Başarısız Ders Sayısı (Azami Süre Dolmuşsa)</label>
@@ -387,8 +528,8 @@
             </div>
 
             <!-- Calc 2: Burs / İndirim Devamlılık -->
-            <div class="card-box calc-card">
-              <h3 class="card-box-title">🎓 2. Burs &amp; İndirim Devamlılık Simülatörü</h3>
+            <div class="card-box calc-card" data-calc-form="burs">
+              <h3 class="card-box-title"><svg class="ico ico-sm"><use href="#ic-shield"></use></svg> 2. Burs ve İndirim Devamlılık Simülatörü</h3>
               <div class="calc-form-grid">
                 <div class="form-row">
                   <label class="form-label" for="cBuType">Burs / İndirim Türü</label>
@@ -423,8 +564,8 @@
             </div>
 
             <!-- Calc 3: Yatay Geçiş / Ek Madde-1 -->
-            <div class="card-box calc-card">
-              <h3 class="card-box-title">🔀 3. Yatay Geçiş / Ek Madde-1 Ön Kontrol</h3>
+            <div class="card-box calc-card" data-calc-form="yatay">
+              <h3 class="card-box-title"><svg class="ico ico-sm"><use href="#ic-sliders"></use></svg> 3. Yatay Geçiş / Ek Madde-1 Ön Kontrol</h3>
               <div class="calc-form-grid">
                 <div class="form-row">
                   <label class="form-label" for="cYgType">Geçiş Türü</label>
@@ -443,25 +584,25 @@
                     <option value="12">6 Yıllık Lisans (12 Yarıyıl)</option>
                   </select>
                 </div>
-                <div class="form-row">
+                <div class="form-row" id="cYgSemRow">
                   <label class="form-label" for="cYgSem">Mevcut Yarıyıl</label>
                   <input type="number" id="cYgSem" class="input-field" value="3" min="1" max="12" />
                 </div>
-                <div class="form-row">
+                <div class="form-row" id="cYgGanoRow">
                   <label class="form-label" for="cYgGano">GANO (4,00 Üzerinden)</label>
                   <input type="text" id="cYgGano" class="input-field" value="3,10" />
                 </div>
-                <div class="form-row">
+                <div class="form-row" id="cYgYksRow">
                   <label class="form-label" for="cYgYks">Öğrenci YKS Puanı</label>
                   <input type="text" id="cYgYks" class="input-field" value="365,50" />
                 </div>
-                <div class="form-row">
+                <div class="form-row" id="cYgBaseRow">
                   <label class="form-label" for="cYgBase">Hedef Program Taban Puanı</label>
                   <input type="text" id="cYgBase" class="input-field" value="350,20" />
                 </div>
               </div>
               <div class="btn-group-wrap" style="margin-bottom:10px;">
-                <label class="toggle-chip"><input type="checkbox" id="cYgUsedBefore" /><span>Daha Önce Ek Madde-1 Kullandı</span></label>
+                <label class="toggle-chip" id="cYgUsedBeforeWrap"><input type="checkbox" id="cYgUsedBefore" /><span>Daha Önce Ek Madde-1 Kullandı</span></label>
                 <label class="toggle-chip"><input type="checkbox" id="cYgDisc" /><span>Disiplin Cezası Var</span></label>
               </div>
               <button type="button" class="btn btn-teal btn-sm" id="calcYatayBtn">Uygunluğu Kontrol Et</button>
@@ -469,8 +610,8 @@
             </div>
 
             <!-- Calc 4: YÖK 4'lük <-> 100'lük -->
-            <div class="card-box calc-card">
-              <h3 class="card-box-title">📊 4. Resmî YÖK 4'lük ↔ 100'lük Not Dönüşümü</h3>
+            <div class="card-box calc-card" data-calc-form="yok">
+              <h3 class="card-box-title"><svg class="ico ico-sm"><use href="#ic-calc"></use></svg> 4. Resmî YÖK 4'lük / 100'lük Not Dönüşümü</h3>
               <div class="calc-form-grid">
                 <div class="form-row">
                   <label class="form-label" for="cYokDir">Dönüşüm Yönü</label>
@@ -498,12 +639,19 @@
         <div class="panel-scroll">
           <div class="section-head-row">
             <div>
-              <h2 class="section-h2"><span class="h2-light">GÜNCEL FSMVÜ, YÖK</span> <span class="h2-bold">VE RESMÎ GAZETE</span></h2>
-              <p class="section-sub" id="annSyncMeta">Yalnızca yükseköğretim ve öğrenci işlerini ilgilendiren resmî duyurular süzülerek listelenir.</p>
+              <div class="editorial-kicker"><span></span>FSMVÜ · YÖK · RESMÎ GAZETE</div>
+              <h2 class="editorial-title">Güncel Yükseköğretim Duyuruları</h2>
+              <p class="editorial-sub" id="annSyncMeta">Yalnızca yükseköğretim ve öğrenci işlerini ilgilendiren resmî duyurular süzülerek listelenir.</p>
             </div>
             <div class="head-actions">
-              <button type="button" class="btn btn-red btn-sm" id="annSyncNowBtn">🔄 Şimdi Güncelle</button>
-              <button type="button" class="btn btn-outline btn-sm" id="annOpenWebBtn">Duyuru Arşivi ↗</button>
+              <button type="button" class="btn btn-red btn-sm" id="annSyncNowBtn">
+                <svg class="ico ico-sm"><use href="#ic-refresh"></use></svg>
+                <span>Şimdi Güncelle</span>
+              </button>
+              <button type="button" class="btn btn-outline btn-sm" id="annOpenWebBtn">
+                <span>Duyuru Arşivi</span>
+                <svg class="ico ico-xs"><use href="#ic-external"></use></svg>
+              </button>
             </div>
           </div>
 
@@ -523,11 +671,15 @@
         <div class="panel-scroll">
           <div class="section-head-row">
             <div>
-              <h2 class="section-h2"><span class="h2-light">MEVZUAT</span> <span class="h2-bold">KÜTÜPHANESİ</span></h2>
-              <p class="section-sub">Kanun, yönetmelik ve yönerge önceliğine göre sınıflandırılmış resmî FSMVÜ belgeleri ve 2547 / YÖK / KVKK / Askeralma üst mevzuatı.</p>
+              <div class="editorial-kicker"><span></span>NORMLAR HİYERARŞİSİ · RESMÎ ARŞİV</div>
+              <h2 class="editorial-title">Mevzuat ve Kılavuz Kütüphanesi</h2>
+              <p class="editorial-sub">Kanun, yönetmelik ve yönerge önceliğine göre sınıflandırılmış resmî FSMVÜ belgeleri ve 2547 / YÖK / KVKK / Askeralma üst mevzuatı.</p>
             </div>
             <div class="head-actions">
-              <button type="button" class="btn btn-outline btn-sm" id="libOpenFolderBtn">Klasörü Aç</button>
+              <button type="button" class="btn btn-outline btn-sm" id="libOpenFolderBtn">
+                <svg class="ico ico-sm"><use href="#ic-folder"></use></svg>
+                <span>Klasörü Aç</span>
+              </button>
             </div>
           </div>
 
@@ -548,16 +700,23 @@
         <div class="panel-scroll">
           <div class="section-head-row">
             <div>
-              <h2 class="section-h2"><span class="h2-light">2026–2027</span> <span class="h2-bold">AKADEMİK TAKVİM</span></h2>
-              <p class="section-sub" id="calMetaLine">Senato Kararı: 30/07/2026-243/01</p>
+              <div class="editorial-kicker"><span></span>ÖĞRENCİ İŞLERİ · AKADEMİK PLANLAMA</div>
+              <h2 class="editorial-title">2026–2027 Akademik Takvimi</h2>
+              <p class="editorial-sub" id="calMetaLine">Senato Kararı: 30/07/2026-243/01</p>
             </div>
             <div class="head-actions">
               <label class="toggle-chip">
                 <input type="checkbox" id="calShowPastToggle" />
                 <span>Geçmiş Tarihleri Göster</span>
               </label>
-              <button type="button" class="btn btn-red btn-sm" id="calExportAllIcsBtn">Takvim Dosyası İndir</button>
-              <button type="button" class="btn btn-outline btn-sm" id="calOpenOfficialBtn">Resmî Sayfa ↗</button>
+              <button type="button" class="btn btn-red btn-sm" id="calExportAllIcsBtn">
+                <svg class="ico ico-sm"><use href="#ic-download"></use></svg>
+                <span>Takvim Dosyası İndir</span>
+              </button>
+              <button type="button" class="btn btn-outline btn-sm" id="calOpenOfficialBtn">
+                <span>Resmî Sayfa</span>
+                <svg class="ico ico-xs"><use href="#ic-external"></use></svg>
+              </button>
             </div>
           </div>
 
@@ -603,49 +762,65 @@
         <div class="panel-scroll">
           <div class="section-head-row">
             <div>
-              <h2 class="section-h2"><span class="h2-light">ORTAK DRIVE</span> <span class="h2-bold">VE MEVZUAT MERKEZİ</span></h2>
-              <p class="section-sub">Tüm birim bilgisayarlarında tek ve güncel mevzuat sürümü kurumsal Ortak Drive üzerinden otomatik eşitlenir.</p>
+              <div class="editorial-kicker"><span></span>KURUMSAL BULUT EŞİTLEME</div>
+              <h2 class="editorial-title">Ortak Drive ve Mevzuat Merkezi</h2>
+              <p class="editorial-sub">Tüm birim bilgisayarlarında tek ve güncel mevzuat sürümü kurumsal Ortak Drive üzerinden otomatik eşitlenir.</p>
             </div>
           </div>
 
           <div class="card-box">
             <div class="card-box-head-flex">
               <div>
-                <h3 class="card-box-title">☁️ Öğrenci İşleri Direktörlüğü — Ortak Drive Eşitlemesi</h3>
+                <h3 class="card-box-title"><svg class="ico ico-sm"><use href="#ic-cloud"></use></svg> Öğrenci İşleri Direktörlüğü — Ortak Drive Eşitlemesi</h3>
                 <p class="section-sub" id="driveSyncStatusText">Kurumsal @fsm.edu.tr hesabınızla giriş yaptığınızda Ortak Drive üzerindeki güncel duyurular, hazır cevaplar ve kurumsal ayarlar otomatik eşitlenir.</p>
               </div>
               <div class="btn-group-wrap">
-                <button type="button" class="btn btn-teal" id="srcSyncDriveNowBtn">🔄 Ortak Drive'dan Şimdi Eşitle</button>
-                <button type="button" class="btn btn-outline btn-sm" id="srcOpenUserDirBtn">Yerel Klasörü Aç</button>
+                <button type="button" class="btn btn-teal" id="srcSyncDriveNowBtn">
+                  <svg class="ico ico-sm"><use href="#ic-refresh"></use></svg>
+                  <span>Ortak Drive'dan Eşitle</span>
+                </button>
+                <button type="button" class="btn btn-outline btn-sm" id="srcOpenUserDirBtn">
+                  <svg class="ico ico-sm"><use href="#ic-folder"></use></svg>
+                  <span>Yerel Klasörü Aç</span>
+                </button>
               </div>
             </div>
           </div>
 
           <details class="admin-details-box" style="margin-top:16px;">
-            <summary>🔐 Yetkili İşlemleri — Yerel Belge Ekleme ve İnceleme Araçları</summary>
+            <summary>
+              <svg class="ico ico-sm"><use href="#ic-lock"></use></svg>
+              <span>Yetkili İşlemleri — Yerel Belge Ekleme ve İnceleme Araçları</span>
+            </summary>
             <div class="admin-details-body">
-              <div class="dropzone-box" id="fileDropZone">
-                <div class="dropzone-ico">📥</div>
-                <div class="dropzone-title">PDF (taranmışsa çevrimdışı okuma), Word (.docx) veya Metin dosyalarını sürükleyip bırakın</div>
-                <div class="dropzone-sub">Yalnızca bu bilgisayardaki yerel mevzuat dizinine eklenir</div>
+              <div class="dropzone-box" id="fileDropZone" role="button" tabindex="0">
+                <div class="dropzone-ico"><svg class="ico ico-xl"><use href="#ic-upload"></use></svg></div>
+                <div class="dropzone-title">PDF (taranmışsa çevrimdışı okuma), Word (.docx) veya Metin dosyalarını sürükleyip bırakın ya da tıklayın</div>
+                <div class="dropzone-sub">Yalnızca bu bilgisayardaki yerel mevzuat dizinine eklenir (en fazla 25 MB)</div>
               </div>
 
               <div class="import-grid" style="margin-top:14px;">
                 <div class="card-box">
-                  <h3 class="card-box-title">📄 Bilgisayardan Belge / Klasör Tara</h3>
+                  <h3 class="card-box-title"><svg class="ico ico-sm"><use href="#ic-file"></use></svg> Bilgisayardan Belge / Klasör Tara</h3>
                   <div class="form-row">
                     <label class="form-label" for="importCategoryInput">Kategori Etiketi</label>
                     <input type="text" id="importCategoryInput" class="input-field" value="Yönergeler" />
                   </div>
                   <div class="btn-group-wrap">
-                    <button type="button" class="btn btn-teal btn-sm" id="srcImportFilesBtn">📄 Dosya Seç</button>
-                    <button type="button" class="btn btn-outline btn-sm" id="srcImportFolderBtn">📁 Klasör Tara</button>
+                    <button type="button" class="btn btn-teal btn-sm" id="srcImportFilesBtn">
+                      <svg class="ico ico-xs"><use href="#ic-file"></use></svg>
+                      <span>Dosya Seç</span>
+                    </button>
+                    <button type="button" class="btn btn-outline btn-sm" id="srcImportFolderBtn">
+                      <svg class="ico ico-xs"><use href="#ic-folder"></use></svg>
+                      <span>Klasör Tara</span>
+                    </button>
                   </div>
                   <div class="import-feedback" id="srcImportFeedback" style="display:none;"></div>
                 </div>
 
                 <div class="card-box">
-                  <h3 class="card-box-title">🌐 Resmî İnternet Adresinden Belge Ekle</h3>
+                  <h3 class="card-box-title"><svg class="ico ico-sm"><use href="#ic-globe"></use></svg> Resmî İnternet Adresinden Belge Ekle</h3>
                   <div class="form-row">
                     <label class="form-label" for="importUrlInput">Resmî Belge İnternet Adresi</label>
                     <input type="url" id="importUrlInput" class="input-field" placeholder="https://www.fsm.edu.tr/..." />
@@ -670,8 +845,9 @@
         <div class="panel-scroll">
           <div class="section-head-row">
             <div>
-              <h2 class="section-h2"><span class="h2-light">HARİCİ METİN</span> <span class="h2-bold">KVKK MASKELEYİCİ</span></h2>
-              <p class="section-sub">Sohbet ve E-Posta Merkezi zaten otomatik KVKK gizleme yapar. Bu yardımcı araç harici dilekçe veya metinlerdeki kişisel verileri bilgisayarınızdan çıkmadan gizleyip geri doldurmak içindir.</p>
+              <div class="editorial-kicker"><span></span>6698 SAYILI KVKK YARDIMCI ARACI</div>
+              <h2 class="editorial-title">Harici Metin Maskeleyici</h2>
+              <p class="editorial-sub">Sohbet ve E-Posta Merkezi zaten otomatik KVKK gizleme yapar. Bu yardımcı araç harici metinlerdeki kişisel verileri bilgisayarınızdan çıkmadan gizleyip geri doldurmak içindir.</p>
             </div>
           </div>
 
@@ -690,8 +866,14 @@
                   <option value="labeled">Etiketli Gizle ([AD_SOYAD_1], [TC_KIMLIK_1])</option>
                   <option value="xxxxx">Klasik XXXXX Gizle</option>
                 </select>
-                <button type="button" class="btn btn-red" id="kvkkMaskBtn">🛡️ Kişisel Verileri Gizle</button>
-                <button type="button" class="btn btn-teal-soft btn-sm" id="kvkkMaskSelectionBtn" title="Metin kutusunda seçtiğiniz kelimeyi anında gizler">✂️ Seçili Metni Gizle</button>
+                <button type="button" class="btn btn-red" id="kvkkMaskBtn">
+                  <svg class="ico ico-sm"><use href="#ic-shield"></use></svg>
+                  <span>Kişisel Verileri Gizle</span>
+                </button>
+                <button type="button" class="btn btn-teal-soft btn-sm" id="kvkkMaskSelectionBtn" title="Metin kutusunda seçtiğiniz kelimeyi anında gizler">
+                  <svg class="ico ico-xs"><use href="#ic-scissors"></use></svg>
+                  <span>Seçili Metni Gizle</span>
+                </button>
               </div>
               <div class="inline-form-row" style="margin-top:10px;">
                 <input type="text" id="kvkkCustomWordInput" class="input-field input-sm" placeholder="Ekstra gizlenecek özel ifade..." />
@@ -703,8 +885,11 @@
               <div class="kvkk-head">
                 <label for="kvkkOutput" class="card-box-title">2. Güvenli (Gizlenmiş) Metin</label>
                 <div class="btn-group-wrap">
-                  <button type="button" class="btn btn-teal btn-sm" id="kvkkCopyBtn">Kopyala</button>
-                  <button type="button" class="btn btn-outline btn-sm" id="kvkkAskAiBtn">Asistana Sor →</button>
+                  <button type="button" class="btn btn-teal btn-sm" id="kvkkCopyBtn">
+                    <svg class="ico ico-xs"><use href="#ic-copy"></use></svg>
+                    <span>Kopyala</span>
+                  </button>
+                  <button type="button" class="btn btn-outline btn-sm" id="kvkkAskAiBtn">Asistana Sor</button>
                 </div>
               </div>
               <textarea id="kvkkOutput" class="kvkk-textarea readonly" readonly placeholder="Kişisel verileri gizlenmiş metin burada oluşur..."></textarea>
@@ -715,7 +900,7 @@
           <div class="card-box" style="margin-top:18px;">
             <div class="card-box-head-flex" style="margin-bottom:12px;">
               <div>
-                <h3 class="card-box-title">🔓 3. Gerçek Verileri Yerelde Geri Yerleştir</h3>
+                <h3 class="card-box-title"><svg class="ico ico-sm"><use href="#ic-unlock"></use></svg> 3. Gerçek Verileri Yerelde Geri Yerleştir</h3>
                 <p class="section-sub">Kopyalama öncesi metinde unutulmuş gizlilik etiketi kalıp kalmadığı otomatik denetlenir.</p>
               </div>
               <button type="button" class="btn btn-outline btn-sm" id="kvkkClearVaultBtn">Geçici Belleği Temizle</button>
@@ -724,16 +909,22 @@
             <div class="kvkk-grid" style="margin-top:12px;">
               <div>
                 <label class="form-label" for="kvkkMaskedReplyInput">Gizlenmiş Yanıt / Taslak</label>
-                <textarea id="kvkkMaskedReplyInput" class="kvkk-textarea" style="min-height:140px;"></textarea>
+                <textarea id="kvkkMaskedReplyInput" class="kvkk-textarea" style="min-height:140px;" placeholder="[AD_SOYAD_1], [OGRENCI_NO_1] içeren gizlenmiş taslağı buraya yapıştırın..."></textarea>
               </div>
               <div>
                 <label class="form-label" for="kvkkRestoredOutput">Gerçek Bilgilerle Doldurulmuş Son Hali</label>
-                <textarea id="kvkkRestoredOutput" class="kvkk-textarea readonly" style="min-height:140px;" readonly></textarea>
+                <textarea id="kvkkRestoredOutput" class="kvkk-textarea readonly" style="min-height:140px;" readonly placeholder="Yerelde geri doldurulmuş gönderime hazır metin burada görünür..."></textarea>
               </div>
             </div>
             <div class="btn-group-wrap" style="margin-top:10px;">
-              <button type="button" class="btn btn-teal" id="kvkkRestoreBtn">🔓 Gerçek Verileri Yerleştir</button>
-              <button type="button" class="btn btn-outline" id="kvkkCopyRestoredBtn">Son Halini Kopyala (Denetimli)</button>
+              <button type="button" class="btn btn-teal" id="kvkkRestoreBtn">
+                <svg class="ico ico-sm"><use href="#ic-unlock"></use></svg>
+                <span>Gerçek Verileri Yerleştir</span>
+              </button>
+              <button type="button" class="btn btn-outline" id="kvkkCopyRestoredBtn">
+                <svg class="ico ico-sm"><use href="#ic-copy"></use></svg>
+                <span>Son Halini Kopyala (Denetimli)</span>
+              </button>
             </div>
           </div>
         </div>
@@ -746,21 +937,22 @@
         <div class="panel-scroll">
           <div class="section-head-row">
             <div>
-              <h2 class="section-h2"><span class="h2-light">AYARLAR</span> <span class="h2-bold">VE KURUMSAL İMZA</span></h2>
-              <p class="section-sub">Kurumsal e-posta imzanızı düzenleyin, otomatik güncellemeleri ve uygulama tercihlerinizi yönetin.</p>
+              <div class="editorial-kicker"><span></span>KİŞİSELLEŞTİRME VE SİSTEM</div>
+              <h2 class="editorial-title">Ayarlar ve Kurumsal İmza</h2>
+              <p class="editorial-sub">Kurumsal e-posta imzanızı düzenleyin, performans modunu, otomatik güncellemeleri ve uygulama tercihlerinizi yönetin.</p>
             </div>
           </div>
 
           <div class="settings-grid">
-            <!-- Left Column: Corporate Signature Studio (FSMVÜ Logo Template + Visual PNG/JPG Image Signature!) -->
+            <!-- Left Column: Corporate Signature Studio -->
             <div class="card-box">
-              <h3 class="card-box-title">✍️ Kurumsal E-Posta İmzam</h3>
-              <p class="section-sub">Gmail Taslağı oluştururken otomatik eklenir. Resmî FSMVÜ logolu şablonu kullanabilir veya kendi kurumsal imza görselinizi (.png / .jpg) yükleyebilirsiniz.</p>
+              <h3 class="card-box-title"><svg class="ico ico-sm"><use href="#ic-pen"></use></svg> Kurumsal E-Posta İmzam</h3>
+              <p class="section-sub">Gmail Taslağı oluştururken otomatik eklenir. Resmî FSMVÜ logolu şablonu kullanabilir veya kendi imza görselinizi (.png / .jpg) yükleyebilirsiniz.</p>
 
               <div class="sub-panel">
                 <div class="sig-mode-tabs">
-                  <button type="button" class="starter-tab active" id="sigModeTemplateBtn" data-sigmode="template">🏛️ Resmî FSMVÜ Logolu Şablon</button>
-                  <button type="button" class="starter-tab" id="sigModeImageBtn" data-sigmode="image">🖼️ Kendi İmza Görselim (.png / .jpg)</button>
+                  <button type="button" class="starter-tab active" id="sigModeTemplateBtn" data-sigmode="template">Resmî FSMVÜ Logolu Şablon</button>
+                  <button type="button" class="starter-tab" id="sigModeImageBtn" data-sigmode="image">Kendi İmza Görselim (.png / .jpg)</button>
                 </div>
 
                 <div id="sigTemplateFieldsWrap">
@@ -799,8 +991,14 @@
                 <div id="sigImageUploadWrap" style="display:none;margin-bottom:12px;">
                   <p class="field-hint" style="margin:0 0 9px;">Mevcut Gmail imzanızın ekran görüntüsünü veya kurumsal imza görselinizi (.png / .jpg) seçin. Gmail Taslağına yüksek kalitede gömülü ek olarak eklenir.</p>
                   <div class="btn-group-wrap">
-                    <button type="button" class="btn btn-teal btn-sm" id="pickSigImgBtn">🖼️ İmza Görseli Seç (.png / .jpg)</button>
-                    <button type="button" class="btn btn-outline btn-sm" id="clearSigImgBtn" style="display:none;">🗑️ Görseli Kaldır</button>
+                    <button type="button" class="btn btn-teal btn-sm" id="pickSigImgBtn">
+                      <svg class="ico ico-xs"><use href="#ic-image"></use></svg>
+                      <span>İmza Görseli Seç (.png / .jpg)</span>
+                    </button>
+                    <button type="button" class="btn btn-outline btn-sm" id="clearSigImgBtn" style="display:none;">
+                      <svg class="ico ico-xs"><use href="#ic-trash"></use></svg>
+                      <span>Görseli Kaldır</span>
+                    </button>
                   </div>
                   <div class="field-hint" id="sigImgFileLabel">Henüz görsel seçilmedi.</div>
                 </div>
@@ -810,20 +1008,27 @@
                   <div id="sigCorporatePreviewBox"></div>
                 </div>
                 <div class="btn-group-wrap" style="margin-top:11px;">
-                  <button type="button" class="btn btn-red btn-sm" id="saveCorporateSigBtn">💾 Kurumsal İmzamı Kaydet</button>
+                  <button type="button" class="btn btn-red btn-sm" id="saveCorporateSigBtn">
+                    <svg class="ico ico-sm"><use href="#ic-save"></use></svg>
+                    <span>Kurumsal İmzamı Kaydet</span>
+                  </button>
                 </div>
               </div>
             </div>
 
-            <!-- Right Column: General Preferences, Verified Updates & Collapsed Advanced Technical Settings -->
+            <!-- Right Column: General Preferences, Performance Mode, Updates & Advanced -->
             <div class="card-box">
-              <h3 class="card-box-title">🔐 Uygulama Tercihleri &amp; Otomatik Güncelleme</h3>
+              <h3 class="card-box-title"><svg class="ico ico-sm"><use href="#ic-settings"></use></svg> Uygulama Tercihleri ve Performans</h3>
               <div class="sub-panel">
-                <div class="locked-repo-badge">
-                  <span>🔒 Kurumsal Güncelleme Kaynağı:</span>
-                  <strong>mrmahmutgok/fsmvu-mevzuat-asistani</strong>
-                  <span class="badge-green-mini">Dijital İmzalı</span>
+                <div class="form-row">
+                  <label class="form-label" for="setPerfMode">Görsel Performans Modu (Eski Windows 10/11 Uyumlu)</label>
+                  <select id="setPerfMode" class="input-field">
+                    <option value="auto">Otomatik (Donanıma Göre Akıllı Cam / Hafif Mod)</option>
+                    <option value="full">Tam Cam Görünümü (Liquid Glass)</option>
+                    <option value="lite">Hafif Performans Modu (En Düşük GPU / RAM)</option>
+                  </select>
                 </div>
+
                 <div style="margin-top:12px;">
                   <label class="checkbox-row" style="margin-bottom:9px;">
                     <input type="checkbox" id="setAutoSyncAnn" checked />
@@ -831,7 +1036,7 @@
                   </label>
                   <label class="checkbox-row" style="margin-bottom:9px;">
                     <input type="checkbox" id="setAutoCheckUpdates" checked />
-                    <span>Her açılışta yeni sürüm kontrolü yap</span>
+                    <span>Her açılışta doğrulanmış yeni sürüm kontrolü yap</span>
                   </label>
                   <label class="checkbox-row" style="margin-bottom:12px;">
                     <input type="checkbox" id="setMinimizeToTray" checked />
@@ -839,20 +1044,33 @@
                   </label>
                 </div>
                 <div class="btn-group-wrap">
-                  <button type="button" class="btn btn-teal-soft btn-sm" id="checkUpdatesNowBtn">🔄 Güncelleme Kontrol Et</button>
-                  <span class="field-hint" id="updateCheckStatusText" style="margin:0;">Sürüm 1.0.0</span>
+                  <button type="button" class="btn btn-teal-soft btn-sm" id="checkUpdatesNowBtn">
+                    <svg class="ico ico-sm"><use href="#ic-refresh"></use></svg>
+                    <span>Güncelleme Kontrol Et</span>
+                  </button>
+                  <span class="field-hint" id="updateCheckStatusText" style="margin:0;">Sürüm 1.0.0 · Dijital İmzalı</span>
                 </div>
               </div>
 
-              <!-- Collapsed Technical Settings so office staff are never overwhelmed by jargon -->
+              <!-- Collapsed Technical Settings -->
               <details class="admin-details-box" style="margin-top:14px;">
-                <summary>⚙️ Gelişmiş Yapay Zekâ ve Anahtar Ayarları (İsteğe Bağlı)</summary>
+                <summary>
+                  <svg class="ico ico-sm"><use href="#ic-sliders"></use></svg>
+                  <span>Gelişmiş Yapay Zekâ ve Kurumsal Kaynak Ayarları (İsteğe Bağlı)</span>
+                </summary>
                 <div class="admin-details-body">
+                  <div class="locked-repo-badge" style="margin-bottom:12px;">
+                    <svg class="ico ico-xs"><use href="#ic-lock"></use></svg>
+                    <span>Güncelleme Deposu:</span>
+                    <strong>mrmahmutgok/fsmvu-mevzuat-asistani</strong>
+                    <span class="badge-green-mini">Ed25519 İmzalı</span>
+                  </div>
+
                   <div class="form-row">
                     <label class="form-label" for="setAiProvider">Çalışma Modu</label>
                     <select id="setAiProvider" class="input-field">
                       <option value="gemini">Google Gemini (Ücretsiz Katman · Önerilen)</option>
-                      <option value="local">Yalnızca Çevrimdışı Mevzuat Arama &amp; Hazır Cevaplar</option>
+                      <option value="local">Yalnızca Çevrimdışı Mevzuat Arama ve Hazır Cevaplar</option>
                       <option value="groq">Groq AI (Ücretsiz Katman)</option>
                       <option value="openrouter">OpenRouter (Ücretsiz Modeller)</option>
                     </select>
@@ -881,11 +1099,11 @@
                     <div class="form-row" id="apiKeyInputRow">
                       <label class="form-label" for="setApiKeyInput">Kişisel API Anahtarı (İsteğe Bağlı · Windows Şifreli)</label>
                       <input type="password" id="setApiKeyInput" class="input-field" placeholder="Ortak Drive anahtarı otomatik yüklenir; kişisel anahtar girmek için yazın" autocomplete="off" />
-                      <div class="field-hint" id="setApiKeyStatus">🔒 Şifreli ve Güvende</div>
+                      <div class="field-hint" id="setApiKeyStatus">Şifreli ve Güvende</div>
                     </div>
 
                     <div class="btn-group-wrap">
-                      <button type="button" class="btn btn-outline btn-sm" id="openAiStudioBtn">Ücretsiz Anahtar Al ↗</button>
+                      <button type="button" class="btn btn-outline btn-sm" id="openAiStudioBtn">Ücretsiz Anahtar Al</button>
                       <button type="button" class="btn btn-outline btn-sm" id="clearApiKeyBtn">Kişisel Anahtarı Temizle</button>
                       <button type="button" class="btn btn-teal-soft btn-sm" id="testAiBtn">Bağlantıyı Test Et</button>
                     </div>
@@ -905,19 +1123,33 @@
             <div class="inst-credit-left">
               <img src="assets/fsmvu-logo.png" alt="FSMVÜ" class="inst-credit-logo" />
               <div>
-                <div class="drawer-kicker">KURUMSAL KÜNYE &amp; DİJİTAL DÖNÜŞÜM</div>
+                <div class="editorial-kicker"><span></span>KURUMSAL KÜNYE VE DİJİTAL DÖNÜŞÜM</div>
                 <h3 class="card-box-title" style="margin:2px 0 4px;">Fatih Sultan Mehmet Vakıf Üniversitesi — Öğrenci İşleri Direktörlüğü</h3>
                 <p class="section-sub" style="margin:0;">
                   <strong>Mahmut GÖK</strong> — <em>Öğrenci İşleri Büro Görevlisi (Dijitalleştirme ve Teknoloji Süreçleri)</em>
                 </p>
                 <p class="field-hint" style="margin:4px 0 0;" id="aboutBuildInfo">
-                  Sürüm: 1.0.0 · Doğrulanmış Kurumsal Sürüm · @fsm.edu.tr Ortak Drive &amp; Gmail Taslak Entegrasyonu
+                  Sürüm: 1.0.0 · Doğrulanmış Kurumsal Sürüm · @fsm.edu.tr Ortak Drive ve Gmail Taslak Entegrasyonu
                 </p>
               </div>
             </div>
           </div>
         </div>
       </section>
+    </div>
+  </div>
+
+  <!-- Single-Layer Frosted Liquid Glass Privacy Shield Overlay (Ctrl+Shift+H) -->
+  <div class="privacy-shield-overlay" id="privacyShieldOverlay" role="dialog" aria-modal="true" aria-label="Gizlilik Kalkanı">
+    <div class="privacy-shield-card">
+      <img src="assets/fsmvu-logo.png" alt="FSMVÜ" class="privacy-shield-logo" />
+      <div class="editorial-kicker" style="justify-content:center;"><span></span>KVKK BANKO KORUMASI</div>
+      <h2>Gizlilik Kalkanı Aktif</h2>
+      <p>Ekrandaki tüm öğrenci ve e-posta verileri güvenli biçimde örtüldü.</p>
+      <button type="button" class="btn btn-teal" id="privacyShieldDismissBtn">
+        <svg class="ico ico-sm"><use href="#ic-eye-off"></use></svg>
+        <span>Kalkanı Kaldır (Ctrl+Shift+H)</span>
+      </button>
     </div>
   </div>
 
@@ -931,8 +1163,14 @@
         </div>
         <div class="drawer-actions">
           <button type="button" class="btn btn-teal-soft btn-sm" id="drawerOpenExternalBtn">Dış Program</button>
-          <button type="button" class="btn btn-outline btn-sm" id="drawerOpenUrlBtn" style="display:none;">Resmî Link ↗</button>
-          <button type="button" class="btn btn-red btn-sm" id="drawerCloseBtn">Kapat ✕</button>
+          <button type="button" class="btn btn-outline btn-sm" id="drawerOpenUrlBtn" style="display:none;">
+            <span>Resmî Link</span>
+            <svg class="ico ico-xs"><use href="#ic-external"></use></svg>
+          </button>
+          <button type="button" class="btn btn-red btn-sm" id="drawerCloseBtn">
+            <svg class="ico ico-xs"><use href="#ic-x"></use></svg>
+            <span>Kapat</span>
+          </button>
         </div>
       </div>
       <div class="drawer-body">
@@ -950,9 +1188,12 @@
       <div class="modal-head">
         <div>
           <div class="drawer-kicker">GMAIL TASLAK HAZIRLAYICI (@fsm.edu.tr · DOĞRUDAN GÖNDERİM KAPALI)</div>
-          <h3 id="emailModalHeading">Gmail Taslağı Hazırla &amp; Webmail'de Kontrol Et</h3>
+          <h3 id="emailModalHeading">Gmail Taslağı Hazırla ve Webmail'de Kontrol Et</h3>
         </div>
-        <button type="button" class="btn btn-outline btn-sm" id="emailModalCloseBtn">Kapat ✕</button>
+        <button type="button" class="btn btn-outline btn-sm" id="emailModalCloseBtn">
+          <svg class="ico ico-xs"><use href="#ic-x"></use></svg>
+          <span>Kapat</span>
+        </button>
       </div>
 
       <div id="emGroupGuardBanner" class="group-guard-banner" style="display:none;"></div>
@@ -967,18 +1208,21 @@
           <label class="form-label" for="emToneSelect">Yanıt Üslubu</label>
           <div class="inline-form-row">
             <select id="emToneSelect" class="input-field" style="min-width:160px;">
-              <option value="ogrenci">Öğrenciye Resmî &amp; Nazik</option>
+              <option value="ogrenci">Öğrenciye Resmî ve Nazik</option>
               <option value="kurum_ici">Kurum İçi / Akademisyen</option>
-              <option value="english">🇬🇧 Uluslararası Öğrenci (English)</option>
+              <option value="english">Uluslararası Öğrenci (EN)</option>
               <option value="kisa_mesaj">Kısa Mesaj</option>
             </select>
-            <button type="button" class="btn btn-teal-soft btn-sm" id="emRegenerateBtn">🤖 Yeniden Yaz</button>
+            <button type="button" class="btn btn-teal-soft btn-sm" id="emRegenerateBtn">
+              <svg class="ico ico-xs"><use href="#ic-sparkles"></use></svg>
+              <span>Yeniden Yaz</span>
+            </button>
           </div>
         </div>
       </div>
 
       <div class="em-restore-strip" id="emRestoreStrip">
-        <div class="em-restore-title">🔓 Yerel Veri Doldurma (Kalan [AD_SOYAD_1] / [OGRENCI_NO_1] etiketleri için):</div>
+        <div class="em-restore-title">Yerel Veri Doldurma (Kalan [AD_SOYAD_1] / [OGRENCI_NO_1] etiketleri için):</div>
         <div class="em-restore-inputs">
           <input type="text" id="emFillName" class="input-field input-sm" placeholder="Ad Soyad" />
           <input type="text" id="emFillNo" class="input-field input-sm" placeholder="Öğrenci No" />
@@ -996,8 +1240,14 @@
       </div>
 
       <div class="modal-foot">
-        <button type="button" class="btn btn-outline" id="emCopyAllBtn">📋 Yanıtı Kopyala</button>
-        <button type="button" class="btn btn-red" id="emSaveGmailDraftBtn">📝 Gmail Taslağı Olarak Kaydet &amp; Webmail'de Aç</button>
+        <button type="button" class="btn btn-outline" id="emCopyAllBtn">
+          <svg class="ico ico-sm"><use href="#ic-copy"></use></svg>
+          <span>Yanıtı Kopyala</span>
+        </button>
+        <button type="button" class="btn btn-red" id="emSaveGmailDraftBtn">
+          <svg class="ico ico-sm"><use href="#ic-pen"></use></svg>
+          <span>Gmail Taslağı Olarak Kaydet ve Webmail'de Aç</span>
+        </button>
       </div>
     </div>
   </div>
@@ -1010,14 +1260,23 @@
           <div class="drawer-kicker" id="transformModalKicker">RESMÎ METİN HAZIRLAYICI</div>
           <h3 id="transformModalTitle">Hazırlanan Resmî Metin</h3>
         </div>
-        <button type="button" class="btn btn-outline btn-sm" id="transformModalCloseBtn">Kapat ✕</button>
+        <button type="button" class="btn btn-outline btn-sm" id="transformModalCloseBtn">
+          <svg class="ico ico-xs"><use href="#ic-x"></use></svg>
+          <span>Kapat</span>
+        </button>
       </div>
       <div class="form-row">
         <textarea id="transformModalText" class="kvkk-textarea" style="min-height:290px;"></textarea>
       </div>
       <div class="modal-foot">
-        <button type="button" class="btn btn-teal" id="transformModalCopyBtn">📋 Metni Kopyala (KVKK Denetimli)</button>
-        <button type="button" class="btn btn-red" id="transformModalToDraftBtn">📝 Gmail Taslağına Aktar</button>
+        <button type="button" class="btn btn-teal" id="transformModalCopyBtn">
+          <svg class="ico ico-sm"><use href="#ic-copy"></use></svg>
+          <span>Metni Kopyala (KVKK Denetimli)</span>
+        </button>
+        <button type="button" class="btn btn-red" id="transformModalToDraftBtn">
+          <svg class="ico ico-sm"><use href="#ic-pen"></use></svg>
+          <span>Gmail Taslağına Aktar</span>
+        </button>
       </div>
     </div>
   </div>

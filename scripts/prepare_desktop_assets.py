@@ -10,6 +10,7 @@ import html as html_lib
 import json
 import re
 import shutil
+import unicodedata
 import urllib.parse
 import urllib.request
 from datetime import datetime
@@ -77,6 +78,7 @@ def is_higher_ed_relevant(title: str, summary: str, board: str) -> bool:
 
 
 def clean_extracted_text(text: str) -> str:
+    text = unicodedata.normalize("NFC", text or "")
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     text = text.replace("/i.dot", "i").replace("\u00a0", " ")
     text = re.sub(r"[ \t]+", " ", text)
@@ -84,23 +86,27 @@ def clean_extracted_text(text: str) -> str:
     return text.strip()
 
 
+def strip_emojis(text: str) -> str:
+    return re.sub(r"[\U0001F300-\U0001FAFF\u2600-\u27BF\uFE0F]", "", text or "")
+
+
 def make_clean_card_summary(raw_text: str, title: str) -> str:
-    """Produce a clean, human-readable card preview free of Markdown/URL/PDF header clutter."""
+    """Produce a clean, human-readable card preview free of Markdown/URL/PDF header/breadcrumb clutter."""
     lines = [ln.strip() for ln in raw_text.splitlines() if ln.strip()]
     cleaned_lines: list[str] = []
 
     for ln in lines:
-        # Skip markdown headers, horizontal rules, and metadata bullet lines
         if ln.startswith("#") or ln.startswith("---"):
             continue
         if re.match(r"^[-*]\s*\*\*(?:Resmî|Kaynak|Mevzuat|İndirme|Senkronizasyon|Kategori|URL)", ln, re.IGNORECASE):
             continue
         if re.match(r"^[-*]\s*(?:Senkronizasyon|İndirme|Resmî Kaynak)\s+Tarihi\s*:", ln, re.IGNORECASE):
             continue
-        # Strip inline markdown formatting
+        ln = strip_emojis(ln)
         ln = re.sub(r"\*\*([^*]+)\*\*", r"\1", ln)
         ln = re.sub(r"https?://\S+", "", ln)
-        # Strip PDF page counter & Senate/Board header prefixes
+        ln = re.sub(r"^FSMVÜ\s*\|\s*[^.\n]{2,65}", "", ln, flags=re.IGNORECASE)
+        ln = re.sub(r"<<\s*[^.\n]{2,65}", "", ln)
         ln = re.sub(r"^(?:Sayfa\s*)?\d+\s*/\s*\d+\s*", "", ln, flags=re.IGNORECASE)
         ln = re.sub(
             r"^(?:Senato|Mütevelli Heyet)\s+Karar\s+Tarih\s+ve\s+Sayısı\s*:\s*[^\n]{0,60}",
@@ -116,14 +122,13 @@ def make_clean_card_summary(raw_text: str, title: str) -> str:
             break
 
     joined = " ".join(cleaned_lines)
-    # Try to jump directly to "Amaç" or "MADDE 1" if preceded by all-caps title boilerplate
     m_purpose = re.search(r"(?:Bu\s+(?:Yönetmeliğin|Yönergenin|Esasların|Kılavuzun)\s+amacı|MADDE\s*1\s*[-–:])", joined, re.IGNORECASE)
     if m_purpose and m_purpose.start() < 280:
         joined = joined[m_purpose.start() :]
-
+    joined = re.sub(r"^(?:Görev Tanımı\s+Direktörümüzün Mesajı\s+|Banka Bilgileri\s+Banka Hesap Bilgileri\s+Tümer Banka Hesap Bilgileri\s+|Akademik Takvim(?:\s+20\d{2}-20\d{2}\s+Akademik Takvim)+\s*)", "", joined, flags=re.IGNORECASE)
     joined = re.sub(r"\s+", " ", joined).strip()
-    if len(joined) > 260:
-        joined = joined[:260].rsplit(" ", 1)[0].strip() + "…"
+    if len(joined) > 240:
+        joined = joined[:240].rsplit(" ", 1)[0].strip() + "…"
     return joined or f"{title} — Resmî FSMVÜ mevzuat ve prosedür belgesi."
 
 
@@ -147,9 +152,9 @@ def generate_icons_and_bitmaps() -> None:
     small_bg.save(INSTALLER_DIR / "wizard_small.bmp", format="BMP")
 
     w, h = 164, 314
-    sidebar = Image.new("RGB", (w, h), (0, 101, 128))
+    sidebar = Image.new("RGB", (w, h), (11, 53, 64))
     draw = ImageDraw.Draw(sidebar)
-    top_rgb, mid_rgb, bot_rgb = (14, 119, 146), (0, 101, 128), (2, 20, 28)
+    top_rgb, mid_rgb, bot_rgb = (15, 76, 92), (11, 53, 64), (10, 15, 20)
     for y in range(h):
         t = y / max(1, h - 1)
         if t < 0.45:
@@ -160,8 +165,8 @@ def generate_icons_and_bitmaps() -> None:
             c = tuple(int(mid_rgb[i] + (bot_rgb[i] - mid_rgb[i]) * k) for i in range(3))
         draw.line([(0, y), (w, y)], fill=c)
 
-    draw.rectangle([(0, h - 10), (w, h - 6)], fill=(252, 209, 125))
-    draw.rectangle([(0, h - 6), (w, h)], fill=(245, 51, 63))
+    draw.rectangle([(0, h - 9), (w, h - 5)], fill=(197, 160, 89))
+    draw.rectangle([(0, h - 5), (w, h)], fill=(217, 45, 58))
 
     disc_size = 114
     disc_x, disc_y = (w - disc_size) // 2, 48
@@ -329,7 +334,7 @@ def build_preindexed_corpus() -> None:
             )
 
     corpus = {
-        "version": "2.0.0",
+        "version": "1.0.0",
         "generatedAt": datetime.now().strftime("%Y-%m-%d %H:%M"),
         "documentCount": len(documents),
         "chunkCount": len(all_chunks),
@@ -345,16 +350,26 @@ def build_preindexed_corpus() -> None:
 
 
 def fetch_url_text(url: str) -> str:
-    req = urllib.request.Request(url, headers={"User-Agent": "FSMVU-Mevzuat-Asistani/2.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "FSMVU-Mevzuat-Asistani/1.0"})
     with urllib.request.urlopen(req, timeout=18) as resp:
         return resp.read().decode("utf-8", errors="ignore")
+
+
+def decode_entities_deep(raw: str) -> str:
+    out = raw or ""
+    for _ in range(3):
+        nxt = html_lib.unescape(out)
+        if nxt == out:
+            break
+        out = nxt
+    return unicodedata.normalize("NFC", out)
 
 
 def strip_html(raw: str) -> str:
     s = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", raw, flags=re.IGNORECASE | re.DOTALL)
     s = re.sub(r"<(br|p|div|li|tr|h[1-6])[^>]*>", "\n", s, flags=re.IGNORECASE)
     s = re.sub(r"<[^>]+>", " ", s)
-    return clean_extracted_text(html_lib.unescape(s))
+    return clean_extracted_text(decode_entities_deep(s))
 
 
 def extract_div_by_class(raw_html: str, class_sub: str) -> str:
@@ -388,15 +403,17 @@ def sanitize_announcement_html(raw_html: str, base_url: str) -> str:
     )
 
     def _rewrite_anchor(m: re.Match[str]) -> str:
-        href_raw = html_lib.unescape(m.group(2)).strip()
+        href_raw = decode_entities_deep(m.group(2)).strip()
         inner = m.group(4)
-        if href_raw.lower().startswith("javascript:"):
+        if not href_raw or href_raw.lower().startswith(("javascript:", "data:", "vbscript:")):
             return inner
         abs_url = urllib.parse.urljoin(base_url, href_raw)
-        plain_inner = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html_lib.unescape(inner))).strip()
+        if not abs_url.lower().startswith(("http://", "https://")):
+            return inner
+        plain_inner = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", decode_entities_deep(inner))).strip()
         is_file = abs_url.lower().endswith((".pdf", ".docx", ".doc", ".xlsx")) or plain_inner.upper() == "PDF"
         cls = ' class="ann-file-link"' if is_file else ""
-        disp = "📄 PDF" if plain_inner.upper() == "PDF" else inner
+        disp = "PDF Belgesi" if plain_inner.upper() == "PDF" else inner
         return f'<a{cls} href="{html_lib.escape(abs_url, quote=True)}" target="_blank" rel="noopener noreferrer">{disp}</a>'
 
     s = re.sub(r'<a\b[^>]*?href\s*=\s*(["\'])([^"\']+)\1([^>]*)>(.*?)</a>', _rewrite_anchor, s, flags=re.I | re.S)
@@ -562,18 +579,21 @@ def seed_live_announcements() -> None:
                 continue
             yok_seen.add(full_u)
             ann_id = "yok_" + hashlib.sha256(full_u.encode("utf-8")).hexdigest()[:10]
-            rich = f'<p>{html_lib.escape(t)}</p><p><a class="ann-file-link" href="{html_lib.escape(full_u, quote=True)}" target="_blank" rel="noopener noreferrer">YÖK Resmî Duyurusunu Aç ↗</a></p>'
+            date_m = re.search(r"(\d{2}\.\d{2}\.20\d{2})", t)
+            yok_disp = date_m.group(1) if date_m else "Güncel"
+            yok_iso = f"{yok_disp[6:10]}-{yok_disp[3:5]}-{yok_disp[0:2]}" if date_m else ""
+            rich = f'<p>{html_lib.escape(t)}</p><p><a class="ann-file-link" href="{html_lib.escape(full_u, quote=True)}" target="_blank" rel="noopener noreferrer">YÖK Resmî Duyurusunu Aç</a></p>'
             items.append(
                 {
                     "id": ann_id,
-                    "title": t,
-                    "dateDisplay": today_disp,
-                    "dateIso": today_iso,
+                    "title": unicodedata.normalize("NFC", t),
+                    "dateDisplay": yok_disp,
+                    "dateIso": yok_iso,
                     "sourceBoard": "YÖK",
                     "category": "Yükseköğretim Kurulu (YÖK)",
                     "url": full_u,
-                    "summary": f"YÖK Resmî Duyurusu — {t}",
-                    "content": f"{t}\nKaynak: {full_u}",
+                    "summary": unicodedata.normalize("NFC", f"YÖK Resmî Duyurusu — {t}"),
+                    "content": unicodedata.normalize("NFC", f"{t}\nKaynak: {full_u}"),
                     "htmlContent": rich,
                     "attachmentPdfUrls": [],
                     "fetchedAt": datetime.now().strftime("%Y-%m-%d %H:%M"),

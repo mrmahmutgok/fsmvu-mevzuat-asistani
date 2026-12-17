@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -17,6 +18,56 @@ public sealed class MainForm : Form
         PropertyNameCaseInsensitive = true
     };
 
+    // Win32 / DWM Custom Chrome interop (Windows 10 1809+ and Windows 11 safe)
+    private const int WM_NCCALCSIZE = 0x0083;
+    private const int WM_NCHITTEST = 0x0084;
+    private const int WM_NCLBUTTONDOWN = 0x00A1;
+    private const int HTCAPTION = 2;
+    private const int HTLEFT = 10;
+    private const int HTRIGHT = 11;
+    private const int HTTOP = 12;
+    private const int HTTOPLEFT = 13;
+    private const int HTTOPRIGHT = 14;
+    private const int HTBOTTOM = 15;
+    private const int HTBOTTOMLEFT = 16;
+    private const int HTBOTTOMRIGHT = 17;
+    private const int SM_CXSIZEFRAME = 32;
+    private const int SM_CYSIZEFRAME = 33;
+    private const int SM_CXPADDEDBORDER = 92;
+    private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+    private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+    private const int DWMWCP_ROUND = 2;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT { public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NCCALCSIZE_PARAMS
+    {
+        public RECT rgrc0;
+        public RECT rgrc1;
+        public RECT rgrc2;
+        public IntPtr lppos;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MARGINS { public int cxLeftWidth, cxRightWidth, cyTopHeight, cyBottomHeight; }
+
+    [DllImport("user32.dll")]
+    private static extern bool ReleaseCapture();
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hWnd, int msg, int wParam, int lParam);
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int nIndex);
+
+    [DllImport("dwmapi.dll", PreserveSig = true)]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+    [DllImport("dwmapi.dll", PreserveSig = true)]
+    private static extern int DwmExtendFrameIntoClientArea(IntPtr hWnd, ref MARGINS pMarInset);
+
     private readonly SettingsService _settings;
     private readonly KvkkMaskingService _kvkk;
     private readonly LocalOcrService _ocr;
@@ -30,14 +81,21 @@ public sealed class MainForm : Form
     private readonly OnlineRefreshService _onlineRefresh;
     private readonly UpdateService _updater;
 
+    // Legacy macro-capable Office formats (.doc, .xls, .rtf) are intentionally EXCLUDED from direct shell open (D8)
     private static readonly HashSet<string> SafeAttachmentExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".pdf", ".docx", ".doc", ".xlsx", ".xls", ".csv", ".png", ".jpg", ".jpeg", ".gif", ".txt", ".rtf", ".odt", ".ods"
+        ".pdf", ".docx", ".xlsx", ".csv", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".txt", ".odt", ".ods"
+    };
+
+    private static readonly HashSet<string> AllowedDropImportExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".pdf", ".docx", ".md", ".txt"
     };
 
     private readonly WebView2 _webView;
     private readonly NotifyIcon _trayIcon;
     private readonly ContextMenuStrip _trayMenu;
+    private readonly Icon? _appIcon;
     private readonly System.Windows.Forms.Timer _annSyncTimer;
     private readonly bool _startMinimized;
     private bool _allowRealExit;
@@ -62,19 +120,20 @@ public sealed class MainForm : Form
         Text = "FSMVÜ Öğrenci İşleri — Mevzuat ve Prosedür Asistanı";
         Width = 1420;
         Height = 880;
-        MinimumSize = new Size(960, 640);
+        MinimumSize = new Size(920, 620);
         StartPosition = FormStartPosition.CenterScreen;
-        BackColor = _settings.Current.DarkMode ? Color.FromArgb(15, 23, 30) : Color.FromArgb(244, 247, 250);
+        BackColor = GetThemeCanvasColor(_settings.Current.DarkMode);
+        DoubleBuffered = true;
         AllowDrop = true;
 
-        var appIcon = LoadAppIcon(baseDir);
-        if (appIcon is not null) Icon = appIcon;
+        _appIcon = LoadAppIcon(baseDir);
+        if (_appIcon is not null) Icon = _appIcon;
 
         _trayMenu = BuildTrayMenu();
         _trayIcon = new NotifyIcon
         {
-            Icon = appIcon ?? SystemIcons.Application,
-            Text = "FSMVÜ Mevzuat ve Prosedür Asistanı v1.0.0",
+            Icon = _appIcon ?? SystemIcons.Application,
+            Text = $"FSMVÜ Mevzuat Asistanı v{BuildConfig.VisibleVersion}",
             Visible = true,
             ContextMenuStrip = _trayMenu
         };
@@ -92,8 +151,14 @@ public sealed class MainForm : Form
 
         _workspace.NewMailDetected += OnWorkspaceNewMailDetected;
 
+        Resize += (_, _) => PushWindowState();
+        HandleCreated += (_, _) => ApplyNativeWindowEffects(_settings.Current.DarkMode);
+
         Load += async (_, _) =>
         {
+            // Sweep any crash-leftover temporary PII/OCR/installer files in background
+            _ = Task.Run(CleanupOrphanTempFiles);
+
             if (_startMinimized)
             {
                 WindowState = FormWindowState.Minimized;
@@ -103,7 +168,6 @@ public sealed class MainForm : Form
 
             await InitializeWebViewAsync(baseDir);
 
-            // Start 15-second live Gmail delta listener + ONE coordinated background sync (avoids triple index rebuild!)
             if (_workspace.IsConnected)
             {
                 _workspace.StartLiveListener();
@@ -133,6 +197,73 @@ public sealed class MainForm : Form
             }
         };
         FormClosing += OnMainFormClosing;
+    }
+
+    private static Color GetThemeCanvasColor(bool darkMode) =>
+        darkMode ? Color.FromArgb(10, 15, 20) : Color.FromArgb(244, 245, 247);
+
+    private void ApplyNativeWindowEffects(bool darkMode)
+    {
+        try
+        {
+            if (!IsHandleCreated) return;
+            // Subtle 1px frame shadow extension so borderless window retains native Windows drop shadow
+            var margins = new MARGINS { cxLeftWidth = 0, cxRightWidth = 0, cyTopHeight = 1, cyBottomHeight = 0 };
+            _ = DwmExtendFrameIntoClientArea(Handle, ref margins);
+
+            int darkVal = darkMode ? 1 : 0;
+            _ = DwmSetWindowAttribute(Handle, DWMWA_USE_IMMERSIVE_DARK_MODE, ref darkVal, sizeof(int));
+
+            // Windows 11 (Build 22000+) native rounded corners — cleanly skipped on Windows 10
+            if (Environment.OSVersion.Version.Build >= 22000)
+            {
+                int cornerPref = DWMWCP_ROUND;
+                _ = DwmSetWindowAttribute(Handle, DWMWA_WINDOW_CORNER_PREFERENCE, ref cornerPref, sizeof(int));
+            }
+        }
+        catch { /* Old Windows 10 builds cleanly ignore unsupported DWM attributes */ }
+    }
+
+    private void PushWindowState()
+    {
+        try
+        {
+            _webView.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new
+            {
+                type = "windowStateChanged",
+                isMaximized = WindowState == FormWindowState.Maximized
+            }, JsonOpts));
+        }
+        catch { }
+    }
+
+    private void CleanupOrphanTempFiles()
+    {
+        try
+        {
+            _workspace.ClearTempAttachments();
+            var ocrDir = Path.Combine(_settings.AppDataDir, "OcrTemp");
+            if (Directory.Exists(ocrDir))
+            {
+                foreach (var f in Directory.GetFiles(ocrDir))
+                    try { File.Delete(f); } catch { }
+            }
+            var stageDir = Path.Combine(_settings.AppDataDir, "UpdateStaging");
+            if (Directory.Exists(stageDir))
+            {
+                var cutoff = DateTime.UtcNow.AddHours(-2);
+                foreach (var f in Directory.GetFiles(stageDir))
+                {
+                    try
+                    {
+                        if (File.GetLastWriteTimeUtc(f) < cutoff)
+                            File.Delete(f);
+                    }
+                    catch { }
+                }
+            }
+        }
+        catch { }
     }
 
     private void OnWorkspaceNewMailDetected(string message, int addedCount)
@@ -168,11 +299,10 @@ public sealed class MainForm : Form
     {
         try
         {
-            // Prefer 7/24 Shared Drive JSON if signed in, fallback to direct whitelist-filtered crawl
             if (_workspace.IsConnected)
             {
                 var driveSync = await _workspace.SyncSharedDriveSystemAsync(_announcements, _kb);
-                if (driveSync.AnnouncementsLoaded)
+                if (driveSync.AnnouncementsLoaded || driveSync.CalendarLoaded || driveSync.FaqCacheLoaded)
                 {
                     _kb.RefreshAnnouncementsIndex();
                     PushBootstrapRefresh("announcementsUpdated", driveSync.Message);
@@ -242,6 +372,44 @@ public sealed class MainForm : Form
             RestoreFromTray();
             return;
         }
+
+        // Seamless Custom Chrome: remove legacy Win32 title bar while preserving native Aero Snap & resize borders
+        if (m.Msg == WM_NCCALCSIZE && m.WParam != IntPtr.Zero)
+        {
+            if (WindowState == FormWindowState.Maximized)
+            {
+                var nccsp = Marshal.PtrToStructure<NCCALCSIZE_PARAMS>(m.LParam);
+                int padX = GetSystemMetrics(SM_CXSIZEFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER);
+                int padY = GetSystemMetrics(SM_CYSIZEFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER);
+                nccsp.rgrc0.Left += padX;
+                nccsp.rgrc0.Top += padY;
+                nccsp.rgrc0.Right -= padX;
+                nccsp.rgrc0.Bottom -= padY;
+                Marshal.StructureToPtr(nccsp, m.LParam, false);
+            }
+            m.Result = IntPtr.Zero;
+            return;
+        }
+
+        if (m.Msg == WM_NCHITTEST && WindowState == FormWindowState.Normal)
+        {
+            base.WndProc(ref m);
+            if ((int)m.Result == 1) // HTCLIENT
+            {
+                var pt = PointToClient(new Point((int)(short)(m.LParam.ToInt64() & 0xFFFF), (int)(short)((m.LParam.ToInt64() >> 16) & 0xFFFF)));
+                const int grip = 6;
+                if (pt.X <= grip && pt.Y <= grip) { m.Result = (IntPtr)HTTOPLEFT; return; }
+                if (pt.X >= ClientSize.Width - grip && pt.Y <= grip) { m.Result = (IntPtr)HTTOPRIGHT; return; }
+                if (pt.X <= grip && pt.Y >= ClientSize.Height - grip) { m.Result = (IntPtr)HTBOTTOMLEFT; return; }
+                if (pt.X >= ClientSize.Width - grip && pt.Y >= ClientSize.Height - grip) { m.Result = (IntPtr)HTBOTTOMRIGHT; return; }
+                if (pt.X <= grip) { m.Result = (IntPtr)HTLEFT; return; }
+                if (pt.X >= ClientSize.Width - grip) { m.Result = (IntPtr)HTRIGHT; return; }
+                if (pt.Y <= grip) { m.Result = (IntPtr)HTTOP; return; }
+                if (pt.Y >= ClientSize.Height - grip) { m.Result = (IntPtr)HTBOTTOM; return; }
+            }
+            return;
+        }
+
         base.WndProc(ref m);
     }
 
@@ -294,11 +462,6 @@ public sealed class MainForm : Form
         mExit.Click += (_, _) =>
         {
             _allowRealExit = true;
-            _annSyncTimer.Stop();
-            _workspace.StopLiveListener();
-            _workspace.ClearTempAttachments();
-            _kvkk.ClearSessionVault();
-            _trayIcon.Visible = false;
             Application.Exit();
         };
 
@@ -356,12 +519,16 @@ public sealed class MainForm : Form
             return;
         }
 
+        _workspace.NewMailDetected -= OnWorkspaceNewMailDetected;
         _annSyncTimer.Stop();
+        _annSyncTimer.Dispose();
         _workspace.StopLiveListener();
-        _workspace.ClearTempAttachments();
+        CleanupOrphanTempFiles();
         _kvkk.ClearSessionVault();
         _trayIcon.Visible = false;
         _trayIcon.Dispose();
+        _trayMenu.Dispose();
+        _appIcon?.Dispose();
     }
 
     private async Task InitializeWebViewAsync(string baseDir)
@@ -376,6 +543,10 @@ public sealed class MainForm : Form
             var core = _webView.CoreWebView2;
             core.Settings.IsStatusBarEnabled = false;
             core.Settings.AreDefaultContextMenusEnabled = true;
+            core.Settings.IsPasswordAutosaveEnabled = false;
+            core.Settings.IsGeneralAutofillEnabled = false;
+            core.Settings.IsPinchZoomEnabled = false;
+            core.Settings.IsSwipeNavigationEnabled = false;
 #if DEBUG
             core.Settings.AreDevToolsEnabled = true;
 #else
@@ -384,10 +555,10 @@ public sealed class MainForm : Form
             core.Settings.IsZoomControlEnabled = true;
 
             var wwwrootDir = FindWwwRoot(baseDir);
-            core.SetVirtualHostNameToFolderMapping("app.fsmvu.local", wwwrootDir, CoreWebView2HostResourceAccessKind.Allow);
-            core.SetVirtualHostNameToFolderMapping("kaynaklar.fsmvu.local", _kb.BundledSourcesDir, CoreWebView2HostResourceAccessKind.Allow);
-            core.SetVirtualHostNameToFolderMapping("kullanici.fsmvu.local", _kb.UserSourcesDir, CoreWebView2HostResourceAccessKind.Allow);
-            core.SetVirtualHostNameToFolderMapping("imzalar.fsmvu.local", _settings.SignaturesDir, CoreWebView2HostResourceAccessKind.Allow);
+            core.SetVirtualHostNameToFolderMapping("app.fsmvu.local", wwwrootDir, CoreWebView2HostResourceAccessKind.DenyCors);
+            core.SetVirtualHostNameToFolderMapping("kaynaklar.fsmvu.local", _kb.BundledSourcesDir, CoreWebView2HostResourceAccessKind.DenyCors);
+            core.SetVirtualHostNameToFolderMapping("kullanici.fsmvu.local", _kb.UserSourcesDir, CoreWebView2HostResourceAccessKind.DenyCors);
+            core.SetVirtualHostNameToFolderMapping("imzalar.fsmvu.local", _settings.SignaturesDir, CoreWebView2HostResourceAccessKind.DenyCors);
 
             static bool IsAllowedInternalHost(string rawUri)
             {
@@ -401,7 +572,6 @@ public sealed class MainForm : Form
             {
                 if (!string.IsNullOrEmpty(args.Uri) &&
                     !args.Uri.StartsWith("about:", StringComparison.OrdinalIgnoreCase) &&
-                    !args.Uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase) &&
                     !IsAllowedInternalHost(args.Uri))
                 {
                     args.Cancel = true;
@@ -421,6 +591,7 @@ public sealed class MainForm : Form
             core.WebMessageReceived += async (_, args) =>
             {
                 if (!Uri.TryCreate(args.Source, UriKind.Absolute, out var srcUri) ||
+                    srcUri.Scheme != Uri.UriSchemeHttps ||
                     !srcUri.Host.Equals("app.fsmvu.local", StringComparison.OrdinalIgnoreCase))
                 {
                     return;
@@ -464,6 +635,10 @@ public sealed class MainForm : Form
             object? data = action switch
             {
                 "bootstrap" => BuildBootstrapPayload(),
+                "windowStartDrag" => HandleWindowStartDrag(),
+                "windowMinimize" => HandleWindowMinimize(),
+                "windowToggleMaximize" => HandleWindowToggleMaximize(),
+                "windowClose" => HandleWindowClose(),
                 "chatAsk" => await HandleChatAskAsync(payload),
                 "transformAnswer" => await HandleTransformAnswerAsync(payload),
                 "draftEmail" => await HandleDraftEmailAsync(payload),
@@ -472,38 +647,33 @@ public sealed class MainForm : Form
                 "oauthSignOut" => HandleOAuthSignOut(),
                 "syncSharedDrive" => await HandleSyncSharedDriveAsync(),
                 "fetchInbox" => await HandleFetchInboxAsync(payload),
+                "getInboxUnreadCount" => await HandleGetInboxUnreadCountAsync(),
                 "openMailAttachment" => await HandleOpenMailAttachmentAsync(payload),
                 "saveMailAttachment" => await HandleSaveMailAttachmentAsync(payload),
                 "acquireMailLock" => await HandleThreadLockAsync(payload, "acquire"),
                 "releaseMailLock" => await HandleThreadLockAsync(payload, "release"),
                 "kvkkMask" => HandleKvkkMask(payload),
                 "kvkkUnmask" => HandleKvkkUnmask(payload),
-                "kvkkCheckGuard" => _kvkk.CheckOutboundGuard(payload?["text"]?.GetValue<string>() ?? ""),
                 "kvkkClearVault" => HandleKvkkClearVault(),
-                "ocrImageLocal" => await HandleOcrImageLocalAsync(payload),
                 "calculateAzamiSure" => HandleCalcAzamiSure(payload),
                 "calculateBurs" => HandleCalcBurs(payload),
                 "calculateYatayGecis" => HandleCalcYatayGecis(payload),
                 "convertYokGrade" => HandleConvertYokGrade(payload),
-                "search" => _kb.GlobalSearch(payload?["query"]?.GetValue<string>() ?? ""),
-                "readDocument" => new
-                {
-                    docId = payload?["docId"]?.GetValue<string>() ?? "",
-                    content = _kb.ReadDocumentText(payload?["docId"]?.GetValue<string>() ?? "")
-                },
+                "search" => await Task.Run(() => _kb.GlobalSearch(payload?["query"]?.GetValue<string>() ?? "")),
+                "readDocument" => await HandleReadDocumentAsync(payload),
                 "openDocumentExternal" => OpenDocumentExternal(payload?["docId"]?.GetValue<string>() ?? ""),
                 "openUrl" => OpenExternalUrl(payload?["url"]?.GetValue<string>() ?? ""),
                 "syncAnnouncements" => await HandleSyncAnnouncementsAsync(),
                 "checkForUpdates" => await _updater.CheckForUpdateAsync(),
-                "installUpdate" => await HandleInstallUpdateAsync(payload),
+                "installUpdate" => await HandleInstallUpdateAsync(),
                 "pickSignatureImage" => HandlePickSignatureImage(),
                 "saveSignatures" => HandleSaveSignatures(payload),
                 "previewCorporateSignature" => new { html = GoogleWorkspaceService.BuildParametricCorporateHtmlSignature(ParseSignatureProfile(payload)) },
-                "importFilesDialog" => HandleImportFilesDialog(payload?["category"]?.GetValue<string>() ?? "Kullanıcı Kaynakları"),
-                "importFolderDialog" => HandleImportFolderDialog(payload?["category"]?.GetValue<string>() ?? "Kullanıcı Kaynakları"),
-                "importDroppedFiles" => HandleImportDroppedFiles(payload),
+                "importFilesDialog" => await HandleImportFilesDialogAsync(payload?["category"]?.GetValue<string>() ?? "Kullanıcı Kaynakları"),
+                "importFolderDialog" => await HandleImportFolderDialogAsync(payload?["category"]?.GetValue<string>() ?? "Kullanıcı Kaynakları"),
+                "importDroppedFiles" => await HandleImportDroppedFilesAsync(payload),
                 "importFromUrl" => await HandleImportFromUrlAsync(payload),
-                "deleteUserDoc" => HandleDeleteUserDoc(payload?["docId"]?.GetValue<string>() ?? ""),
+                "deleteUserDoc" => await HandleDeleteUserDocAsync(payload?["docId"]?.GetValue<string>() ?? ""),
                 "saveIcsFile" => HandleSaveIcs(payload),
                 "saveSettings" => HandleSaveSettings(payload),
                 "testAiConnection" => await HandleTestAiAsync(payload),
@@ -518,6 +688,37 @@ public sealed class MainForm : Form
         {
             SendResponse(requestId, ok: false, null, ex.Message);
         }
+    }
+
+    private object HandleWindowStartDrag()
+    {
+        try
+        {
+            ReleaseCapture();
+            SendMessage(Handle, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+        }
+        catch { }
+        return new { ok = true };
+    }
+
+    private object HandleWindowMinimize()
+    {
+        WindowState = FormWindowState.Minimized;
+        return new { ok = true };
+    }
+
+    private object HandleWindowToggleMaximize()
+    {
+        WindowState = WindowState == FormWindowState.Maximized
+            ? FormWindowState.Normal
+            : FormWindowState.Maximized;
+        return new { ok = true, isMaximized = WindowState == FormWindowState.Maximized };
+    }
+
+    private object HandleWindowClose()
+    {
+        Close();
+        return new { ok = true };
     }
 
     private void SendResponse(string requestId, bool ok, object? data, string? error)
@@ -537,13 +738,15 @@ public sealed class MainForm : Form
     private object BuildBootstrapPayload()
     {
         var cfg = _settings.Current;
-        var libraryDocs = _kb.Documents.Where(d => !d.IsAnnouncement).ToList();
+        var docsSnap = _kb.Documents;
+        var libraryDocs = docsSnap.Where(d => !d.IsAnnouncement).ToList();
 
         return new
         {
             appVersion = BuildConfig.VisibleVersion,
             buildTimestampFormatted = BuildConfig.BuildTimestampFormatted,
             authorAttribution = BuildConfig.AuthorAttribution,
+            isMaximized = WindowState == FormWindowState.Maximized,
             indexUpdatedAt = _kb.IndexUpdatedAt,
             stats = new
             {
@@ -560,6 +763,7 @@ public sealed class MainForm : Form
             documents = libraryDocs,
             announcements = _announcements.Cache.Items,
             announcementsLastSync = _announcements.Cache.LastSyncAt,
+            calendarAlerts = _kb.ActiveCalendarAlerts.Alerts,
             faqs = _kb.Faqs,
             calendar = _kb.Calendar,
             quota = _chat.GetCurrentQuota(),
@@ -581,10 +785,10 @@ public sealed class MainForm : Form
                 SharedDriveLastSyncAt = cfg.SharedDriveLastSyncAt,
                 NotebookUrl = cfg.NotebookUrl,
                 DarkMode = cfg.DarkMode,
+                PerfMode = cfg.PerfMode,
+                SidebarCollapsed = cfg.SidebarCollapsed,
                 MinimizeToTrayOnClose = cfg.MinimizeToTrayOnClose,
                 HideSystemMailAlerts = cfg.HideSystemMailAlerts,
-                DefaultSignatureId = cfg.DefaultSignatureId,
-                Signatures = cfg.Signatures,
                 StaffSignature = cfg.StaffSignature,
                 AutoSyncAnnouncements = cfg.AutoSyncAnnouncements,
                 AutoCheckUpdates = cfg.AutoCheckUpdates,
@@ -595,6 +799,13 @@ public sealed class MainForm : Form
                 AuthorAttribution = BuildConfig.AuthorAttribution
             }
         };
+    }
+
+    private async Task<object> HandleReadDocumentAsync(JsonObject? payload)
+    {
+        var docId = payload?["docId"]?.GetValue<string>() ?? "";
+        var content = await Task.Run(() => _kb.ReadDocumentText(docId));
+        return new { docId, content };
     }
 
     private async Task<object> HandleOAuthSignInAsync()
@@ -655,6 +866,12 @@ public sealed class MainForm : Form
         return new { ok, messages, message, folderKey, unreadCount };
     }
 
+    private async Task<object> HandleGetInboxUnreadCountAsync()
+    {
+        var (ok, unreadCount) = await _workspace.GetInboxUnreadCountAsync();
+        return new { ok, unreadCount };
+    }
+
     private async Task<object> HandleOpenMailAttachmentAsync(JsonObject? payload)
     {
         var msgId = payload?["uid"]?.GetValue<string>() ?? "";
@@ -666,7 +883,7 @@ public sealed class MainForm : Form
             return new
             {
                 ok = false,
-                message = $"⛔ Güvenlik Koruması: '{ext}' uzantılı dosya doğrudan çalıştırılamaz. Yalnızca belge/tablo/görsel dosyaları açılabilir; gerekirse 'Kaydet' ile inceleyin."
+                message = $"Güvenlik Koruması: '{ext}' uzantılı dosya (makro/betik riski) doğrudan açılamaz. Gerekirse 'Kaydet' ile indirip inceleyin."
             };
         }
         var (ok, localPath, message) = await _workspace.DownloadAttachmentAsync(msgId, attId, fileName);
@@ -695,6 +912,7 @@ public sealed class MainForm : Form
         };
         if (dlg.ShowDialog(this) != DialogResult.OK) return new { cancelled = true };
         File.Copy(localPath, dlg.FileName, overwrite: true);
+        try { File.WriteAllText(dlg.FileName + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n", Encoding.ASCII); } catch { }
         return new { cancelled = false, ok = true, message = $"Kaydedildi: {Path.GetFileName(dlg.FileName)}" };
     }
 
@@ -716,7 +934,6 @@ public sealed class MainForm : Form
         var existing = payload?["existingAnswer"]?.GetValue<string>();
         var msgId = payload?["uid"]?.GetValue<string>() ?? "";
 
-        // Safely extract attachment text (blocking bulk multi-row student .xlsx data from cloud API!)
         string attCombined = "";
         string spreadsheetNotice = "";
         if (!string.IsNullOrWhiteSpace(msgId) && payload?["attachments"] is JsonArray attArr)
@@ -729,7 +946,7 @@ public sealed class MainForm : Form
                 if (string.IsNullOrWhiteSpace(attId) || string.IsNullOrWhiteSpace(fn)) continue;
                 var (ok, localPath, _) = await _workspace.DownloadAttachmentAsync(msgId, attId, fn);
                 if (!ok || !File.Exists(localPath)) continue;
-                var (extracted, blocked, notice) = DocumentParserService.ExtractSafeAttachmentPreview(localPath);
+                var (extracted, _, notice) = await Task.Run(() => DocumentParserService.ExtractSafeAttachmentPreview(localPath));
                 if (!string.IsNullOrWhiteSpace(notice)) spreadsheetNotice = notice;
                 if (!string.IsNullOrWhiteSpace(extracted))
                 {
@@ -766,9 +983,10 @@ public sealed class MainForm : Form
         var text = payload?["text"]?.GetValue<string>() ?? "";
         bool legacy = payload?["useLegacyXxxxx"]?.GetValue<bool>() ?? false;
         var extra = payload?["extraTerm"]?.GetValue<string>() ?? "";
+        bool ephemeral = payload?["ephemeral"]?.GetValue<bool>() ?? false;
         var ctx = new KvkkMaskContext { UseLegacyXxxxx = legacy };
         if (!string.IsNullOrWhiteSpace(extra)) ctx.ExtraSensitiveTerms.Add(extra);
-        return _kvkk.MaskText(text, ctx);
+        return ephemeral ? _kvkk.MaskTextIsolated(text, ctx) : _kvkk.MaskText(text, ctx);
     }
 
     private object HandleKvkkUnmask(JsonObject? payload)
@@ -790,13 +1008,6 @@ public sealed class MainForm : Form
     {
         _kvkk.ClearSessionVault();
         return new { ok = true };
-    }
-
-    private async Task<LocalOcrResult> HandleOcrImageLocalAsync(JsonObject? payload)
-    {
-        var b64 = payload?["imageBase64"]?.GetValue<string>() ?? "";
-        var mime = payload?["imageMimeType"]?.GetValue<string>() ?? "image/png";
-        return await _ocr.ExtractAndMaskFromBase64Async(b64, mime);
     }
 
     private static int GetIntSafe(JsonObject? p, string key, int fallback)
@@ -862,7 +1073,7 @@ public sealed class MainForm : Form
         p?["direction"]?.GetValue<string>() ?? "4to100",
         GetDoubleSafe(p, "value", 3.0));
 
-    private async Task<object> HandleInstallUpdateAsync(JsonObject? unusedPayload)
+    private async Task<object> HandleInstallUpdateAsync()
     {
         var (ok, message) = await _updater.DownloadAndInstallUpdateAsync((pct, dlMb, totMb, status) =>
         {
@@ -891,9 +1102,6 @@ public sealed class MainForm : Form
                 BeginInvoke(() =>
                 {
                     _allowRealExit = true;
-                    _annSyncTimer.Stop();
-                    _workspace.StopLiveListener();
-                    _trayIcon.Visible = false;
                     Application.Exit();
                 });
             });
@@ -909,12 +1117,12 @@ public sealed class MainForm : Form
             var ds = await _workspace.SyncSharedDriveSystemAsync(_announcements, _kb);
             if (ds.AnnouncementsLoaded)
             {
-                _kb.RefreshAnnouncementsIndex();
+                await Task.Run(() => _kb.RefreshAnnouncementsIndex());
                 return new { ok = true, added = ds.AnnouncementsCount, total = _announcements.Cache.Items.Count, message = ds.Message, bootstrap = BuildBootstrapPayload() };
             }
         }
         var (ok, added, total, message) = await _announcements.SyncNowAsync();
-        if (ok) _kb.RefreshAnnouncementsIndex();
+        if (ok) await Task.Run(() => _kb.RefreshAnnouncementsIndex());
         return new { ok, added, total, message, bootstrap = BuildBootstrapPayload() };
     }
 
@@ -943,10 +1151,6 @@ public sealed class MainForm : Form
     {
         if (payload is null) return new { ok = false };
         var cfg = _settings.Current;
-        if (payload["signatures"] is JsonArray arr)
-            cfg.Signatures = JsonSerializer.Deserialize<List<EmailSignatureItem>>(arr.ToJsonString(), JsonOpts) ?? new();
-        if (payload["defaultSignatureId"] is not null)
-            cfg.DefaultSignatureId = payload["defaultSignatureId"]!.GetValue<string>();
         if (payload["staffSignature"] is JsonObject spObj)
             cfg.StaffSignature = ParseSignatureProfile(spObj);
         _settings.Save(cfg);
@@ -959,7 +1163,7 @@ public sealed class MainForm : Form
         return JsonSerializer.Deserialize<StaffSignatureProfile>(obj.ToJsonString(), JsonOpts) ?? new StaffSignatureProfile();
     }
 
-    private object HandleImportFilesDialog(string category)
+    private async Task<object> HandleImportFilesDialogAsync(string category)
     {
         using var dlg = new OpenFileDialog
         {
@@ -968,41 +1172,54 @@ public sealed class MainForm : Form
             Multiselect = true
         };
         if (dlg.ShowDialog(this) != DialogResult.OK || dlg.FileNames.Length == 0) return new { cancelled = true };
-        var res = _kb.ImportFiles(dlg.FileNames, category);
+        var selected = dlg.FileNames.ToArray();
+        var res = await Task.Run(() => _kb.ImportFiles(selected, category));
         return new { cancelled = false, result = res, bootstrap = BuildBootstrapPayload() };
     }
 
-    private object HandleImportFolderDialog(string category)
+    private async Task<object> HandleImportFolderDialogAsync(string category)
     {
         using var dlg = new FolderBrowserDialog { Description = "Taranacak Klasörü Seçin", UseDescriptionForTitle = true };
         if (dlg.ShowDialog(this) != DialogResult.OK || string.IsNullOrWhiteSpace(dlg.SelectedPath)) return new { cancelled = true };
-        var res = _kb.ImportFolder(dlg.SelectedPath, category);
+        var folder = dlg.SelectedPath;
+        var res = await Task.Run(() => _kb.ImportFolder(folder, category));
         return new { cancelled = false, result = res, bootstrap = BuildBootstrapPayload() };
     }
 
-    private object HandleImportDroppedFiles(JsonObject? payload)
+    private async Task<object> HandleImportDroppedFilesAsync(JsonObject? payload)
     {
         var category = payload?["category"]?.GetValue<string>() ?? "Yönetici Eklenen Kaynaklar";
         var filesArr = payload?["files"]?.AsArray();
         if (filesArr is null || filesArr.Count == 0) return new { ok = false };
+
+        var dropDir = Path.Combine(Path.GetTempPath(), $"fsmvu_drop_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dropDir);
         var tempPaths = new List<string>();
         try
         {
-            foreach (var item in filesArr)
+            foreach (var item in filesArr.Take(15))
             {
-                var name = item?["name"]?.GetValue<string>() ?? "belge.txt";
+                var rawName = Path.GetFileName(item?["name"]?.GetValue<string>() ?? "belge.txt");
+                var ext = Path.GetExtension(rawName).ToLowerInvariant();
+                if (!AllowedDropImportExtensions.Contains(ext)) continue;
                 var b64 = item?["base64"]?.GetValue<string>() ?? "";
-                if (string.IsNullOrWhiteSpace(b64)) continue;
-                var tmp = Path.Combine(Path.GetTempPath(), Path.GetFileName(name));
-                File.WriteAllBytes(tmp, Convert.FromBase64String(b64));
+                if (string.IsNullOrWhiteSpace(b64) || b64.Length > 34 * 1024 * 1024) continue;
+                var bytes = Convert.FromBase64String(b64);
+                if (bytes.Length > 25 * 1024 * 1024) continue;
+                var safeName = System.Text.RegularExpressions.Regex.Replace(rawName, @"[<>:""/\\|?*]", "_");
+                var tmp = Path.Combine(dropDir, safeName);
+                await File.WriteAllBytesAsync(tmp, bytes);
                 tempPaths.Add(tmp);
             }
-            var res = _kb.ImportFiles(tempPaths, category);
+            if (tempPaths.Count == 0)
+                return new { ok = false, message = "Desteklenen biçimde (.pdf, .docx, .md, .txt, <=25 MB) dosya bulunamadı." };
+
+            var res = await Task.Run(() => _kb.ImportFiles(tempPaths, category));
             return new { ok = true, result = res, bootstrap = BuildBootstrapPayload() };
         }
         finally
         {
-            foreach (var p in tempPaths) { try { if (File.Exists(p)) File.Delete(p); } catch { } }
+            try { if (Directory.Exists(dropDir)) Directory.Delete(dropDir, recursive: true); } catch { }
         }
     }
 
@@ -1014,11 +1231,11 @@ public sealed class MainForm : Form
         return new { result = res, bootstrap = BuildBootstrapPayload() };
     }
 
-    private object HandleDeleteUserDoc(string docId) => new
+    private async Task<object> HandleDeleteUserDocAsync(string docId)
     {
-        ok = _kb.DeleteUserDocument(docId),
-        bootstrap = BuildBootstrapPayload()
-    };
+        var ok = await Task.Run(() => _kb.DeleteUserDocument(docId));
+        return new { ok, bootstrap = BuildBootstrapPayload() };
+    }
 
     private object HandleSaveIcs(JsonObject? payload)
     {
@@ -1040,8 +1257,29 @@ public sealed class MainForm : Form
         if (payload["fallbackGeminiModel"] is not null) cfg.FallbackGeminiModel = payload["fallbackGeminiModel"]!.GetValue<string>();
         if (payload["groqModel"] is not null) cfg.GroqModel = payload["groqModel"]!.GetValue<string>();
         if (payload["openRouterModel"] is not null) cfg.OpenRouterModel = payload["openRouterModel"]!.GetValue<string>();
-        if (payload["notebookUrl"] is not null) cfg.NotebookUrl = payload["notebookUrl"]!.GetValue<string>().Trim();
-        if (payload["darkMode"] is not null) cfg.DarkMode = payload["darkMode"]!.GetValue<bool>();
+        if (payload["notebookUrl"] is not null)
+        {
+            var nb = payload["notebookUrl"]!.GetValue<string>().Trim();
+            if (string.IsNullOrWhiteSpace(nb))
+                cfg.NotebookUrl = "https://notebooklm.google.com/";
+            else if (Uri.TryCreate(nb, UriKind.Absolute, out var nbu) && nbu.Scheme == Uri.UriSchemeHttps)
+                cfg.NotebookUrl = nb;
+        }
+        if (payload["darkMode"] is not null)
+        {
+            cfg.DarkMode = payload["darkMode"]!.GetValue<bool>();
+            var canvas = GetThemeCanvasColor(cfg.DarkMode);
+            BackColor = canvas;
+            _webView.DefaultBackgroundColor = canvas;
+            ApplyNativeWindowEffects(cfg.DarkMode);
+        }
+        if (payload["perfMode"] is not null)
+        {
+            var pm = payload["perfMode"]!.GetValue<string>().Trim().ToLowerInvariant();
+            cfg.PerfMode = pm is "auto" or "full" or "lite" ? pm : "auto";
+        }
+        if (payload["sidebarCollapsed"] is not null)
+            cfg.SidebarCollapsed = payload["sidebarCollapsed"]!.GetValue<bool>();
         if (payload["minimizeToTrayOnClose"] is not null) cfg.MinimizeToTrayOnClose = payload["minimizeToTrayOnClose"]!.GetValue<bool>();
         if (payload["hideSystemMailAlerts"] is not null) cfg.HideSystemMailAlerts = payload["hideSystemMailAlerts"]!.GetValue<bool>();
         if (payload["autoSyncAnnouncements"] is not null)
@@ -1053,7 +1291,6 @@ public sealed class MainForm : Form
         if (payload["autoCheckUpdates"] is not null) cfg.AutoCheckUpdates = payload["autoCheckUpdates"]!.GetValue<bool>();
         if (payload["staffSignature"] is JsonObject spObj) cfg.StaffSignature = ParseSignatureProfile(spObj);
 
-        // GitHub Repo is compile-time locked — NEVER accept overrides from UI!
         cfg.GithubRepo = BuildConfig.LockedGithubRepo;
 
         if (payload["clearApiKey"]?.GetValue<bool>() == true)
@@ -1085,11 +1322,10 @@ public sealed class MainForm : Form
     private static object OpenExternalUrl(string url)
     {
         if (string.IsNullOrWhiteSpace(url)) return new { ok = false };
-        if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
-            url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
-            url.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase))
+        if (Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri) &&
+            (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeMailto))
         {
-            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
             return new { ok = true };
         }
         return new { ok = false, message = "Geçersiz bağlantı." };
@@ -1120,7 +1356,21 @@ public sealed class MainForm : Form
             if (!guard.IsClean)
                 return new { ok = false, blocked = true, unresolved = guard.UnresolvedTokens, message = guard.WarningMessage };
         }
-        if (!string.IsNullOrEmpty(text)) Clipboard.SetText(text);
+        if (!string.IsNullOrEmpty(text))
+        {
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                try
+                {
+                    Clipboard.SetText(text);
+                    break;
+                }
+                catch (ExternalException) when (attempt < 2)
+                {
+                    Thread.Sleep(40);
+                }
+            }
+        }
         return new { ok = true, blocked = false };
     }
 }

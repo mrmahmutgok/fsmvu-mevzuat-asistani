@@ -26,6 +26,7 @@ public sealed class QuotaTrackerService
     private readonly object _lock = new();
     private QuotaStore _store = new();
 
+    private static readonly JsonSerializerOptions WriteOpts = new() { WriteIndented = true };
     private static readonly TimeZoneInfo PacificTz = ResolvePacificTimeZone();
 
     public QuotaTrackerService(SettingsService settings)
@@ -94,8 +95,10 @@ public sealed class QuotaTrackerService
     {
         try
         {
-            var json = JsonSerializer.Serialize(_store, new JsonSerializerOptions { WriteIndented = true });
-            File.WriteAllText(_path, json, new UTF8Encoding(false));
+            var json = JsonSerializer.Serialize(_store, WriteOpts);
+            var tmp = _path + ".tmp";
+            File.WriteAllText(tmp, json, new UTF8Encoding(false));
+            File.Move(tmp, _path, overwrite: true);
         }
         catch { }
     }
@@ -162,7 +165,7 @@ public sealed class QuotaTrackerService
     {
         var (rpd, rpm) = GetLimitsForModel(provider, model);
         var key = $"{provider}:{model}".ToLowerInvariant();
-        int modelUsed = _store.UsedTodayByModel.TryGetValue(key, out int mc) ? mc : _store.UsedToday;
+        int modelUsed = _store.UsedTodayByModel.TryGetValue(key, out int mc) ? mc : 0;
         return new QuotaStatusDto
         {
             DayKeyPt = _store.DayKeyPt,

@@ -49,7 +49,9 @@ function doPost(e) {
 
     if (action === 'refreshAnnouncements') {
       const data = cronEvery15Minutes();
-      return jsonResponse({ ok: true, count: data.items.length, lastSyncAt: data.lastSyncAt });
+      const count = (data && Array.isArray(data.items)) ? data.items.length : 0;
+      const lastSync = (data && data.lastSyncAt) ? data.lastSyncAt : '';
+      return jsonResponse({ ok: true, count: count, lastSyncAt: lastSync });
     }
 
     return jsonResponse({ ok: false, error: 'Desteklenmeyen POST action: ' + action });
@@ -89,5 +91,6 @@ function setupTriggers() {
 
   // Run initial scrape immediately to seed guncel_duyurular.json and manifest.json
   const result = cronEvery15Minutes();
-  Logger.log('7/24 zamanlayıcılar başarıyla kuruldu. İlk tarama: ' + result.items.length + ' duyuru.');
+  const count = (result && Array.isArray(result.items)) ? result.items.length : 0;
+  Logger.log('7/24 zamanlayıcılar başarıyla kuruldu. İlk tarama: ' + count + ' duyuru.');
 }

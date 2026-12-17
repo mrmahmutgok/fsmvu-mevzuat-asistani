@@ -49,11 +49,11 @@ public sealed class KvkkMaskingService
         RegexOptions.Compiled);
 
     private static readonly Regex PhoneRegex = new(
-        @"(?<!\d)(?:(?:\+?90[ \t\-]?|0[ \t\-]?)(?:\(?(?:5\d{2}|2\d{2}|3\d{2}|4\d{2})\)?[ \t\-]?\d{3}[ \t\-]?\d{2}[ \t\-]?\d{2})|5\d{2}[ \t\-]?\d{3}[ \t\-]?\d{2}[ \t\-]?\d{2}|(?:\(?(?:2\d{2}|3\d{2}|4\d{2})\)?[ \t\-]\d{3}[ \t\-]\d{2}[ \t\-]\d{2}))(?!\d)",
+        @"(?<!\d)(?:(?:\+?90[ \t\-]?|0[ \t\-]?)(?:\(?(?:5\d{2}|2\d{2}|3\d{2}|4\d{2})\)?[ \t\-]?\d{3}[ \t\-]?\d{2}[ \t\-]?\d{2})|5\d{2}[ \t\-]?\d{3}[ \t\-]?\d{2}[ \t\-]?\d{2}|(?:\(?(?:2\d{2}|3\d{2}|4\d{2})\)?[ \t\-]\d{3}[ \t\-]\d{2}[ \t\-]\d{2})|\+[1-9]\d{1,2}[ \t\-]?\(?\d{2,4}\)?(?:[ \t\-]?\d{2,4}){2,3})(?!\d)",
         RegexOptions.Compiled);
 
     private static readonly Regex IbanRegex = new(
-        @"\bTR[0-9]{2}(?:[ \t\-]?[0-9]{4}){5}[ \t\-]?[0-9]{2}\b",
+        @"\b[A-Z]{2}[0-9]{2}(?:[ \t\-]?[A-Z0-9]{4}){3,6}(?:[ \t\-]?[A-Z0-9]{1,4})?\b",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     private static readonly Regex ElevenDigitRegex = new(
@@ -65,7 +65,12 @@ public sealed class KvkkMaskingService
         RegexOptions.Compiled);
 
     private static readonly Regex CardRegex = new(
-        @"(?<!\d)(?:\d{4}[ \t\-]){3}\d{4}(?!\d)",
+        @"(?<!\d)(?:(?:\d{4}[ \t\-]){3}\d{4}|\d{16})(?!\d)",
+        RegexOptions.Compiled);
+
+    // Inline "Display Name <email@domain>" pattern (catches forwarded student names like "Gönderen: Örnek ÖĞRENCİ <ornek.ogrenci@stu.fsm.edu.tr>")
+    private static readonly Regex NameBeforeAngleEmailRegex = new(
+        @"(?m)(?:^|[ \t:,;])([A-ZÇĞİÖŞÜa-zçğıöşü]{2,22}(?:[ \t]+[A-ZÇĞİÖŞÜa-zçğıöşü]{2,24}(?:-[A-ZÇĞİÖŞÜa-zçğıöşü]{2,24})?){1,2})(?=[ \t]*<[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}>)",
         RegexOptions.Compiled);
 
     private static readonly Regex PassportRegex = new(
@@ -92,19 +97,19 @@ public sealed class KvkkMaskingService
         @"(?i)\b(?:şifre|parola|pin|tek[ \t]+kullanımlık[ \t]+kod|doğrulama[ \t]+kodu)[ \t]*[:=\-]?[ \t]*([^\s,;]{4,32})",
         RegexOptions.Compiled);
 
-    // Explicitly anchored label name pattern: STRICTLY horizontal spaces [ \t]+ so '\n' is NEVER swallowed! Supports 2-3 words & hyphenated surnames.
+    // Explicitly anchored label name pattern: STRICTLY horizontal spaces [ \t]+ so '\n' is NEVER swallowed! Supports 2-3 words, '=' separator & email headers (From/Kimden/Gönderen/To/Kime).
     private static readonly Regex LabeledNameRegex = new(
-        @"(?m)^([ \t]*(?:Ad[ıi]?[ \t]+Soyad[ıi]?|Öğrenci[ \t]+Ad[ıi]?|Ad[ıi]?m|İsmim|Gönderen|Sayın)[ \t]*[:\-]?[ \t]+)([A-ZÇĞİÖŞÜa-zçğıöşü]{2,22}(?:[ \t]+[A-ZÇĞİÖŞÜa-zçğıöşü]{2,24}(?:-[A-ZÇĞİÖŞÜa-zçğıöşü]{2,24})?){1,2})(?=[ \t]*(?:$|[,.;:!?\r\n\(]|\d))",
+        @"(?m)^([ \t]*(?:Ad[ıi]?[ \t]+Soyad[ıi]?|Öğrenci[ \t]+Ad[ıi]?|Ad[ıi]?m|İsmim|Gönderen|Kimden|From|Kime|To|Sayın)[ \t]*[:=\-]?[ \t]+)([A-ZÇĞİÖŞÜa-zçğıöşü]{2,22}(?:[ \t]+[A-ZÇĞİÖŞÜa-zçğıöşü]{2,24}(?:-[A-ZÇĞİÖŞÜa-zçğıöşü]{2,24})?){1,2})(?=[ \t]*(?:$|[,.;:!?\r\n\(\[<]|\d))",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
-    // Inline natural Turkish intro anchor ("Merhaba ben Semanur yıldız 2340022025..." or 3-word "ben Mehmet Ali Yılmaz") — strictly [ \t]+
+    // Inline natural Turkish intro anchor ("Merhaba ben Semanur yıldız 2340022025..." or 3-word "Adım Furkan Emir Mutlu") — strictly [ \t]+
     private static readonly Regex NaturalIntroNameRegex = new(
-        @"(?i)\b(ben|adım|adim|ismim|öğrenciniz|ogrenciniz)[ \t]+([A-ZÇĞİÖŞÜa-zçğıöşü]{2,22}(?:[ \t]+[A-ZÇĞİÖŞÜa-zçğıöşü]{2,22})?)[ \t]+([A-ZÇĞİÖŞÜa-zçğıöşü]{2,24}(?:-[A-ZÇĞİÖŞÜa-zçğıöşü]{2,24})?)(?=[ \t]*(?:$|[,.;:!?\r\n\(\[]|\d|(?:çocuk|hukuk|psikoloji|mimarlık|mühendislik|bölüm|program|fakülte|ön|lisans|yüksek|doktora|hazırlık|sınıf|öğrenci|numaralı)))",
+        @"(?i)\b(ben|adım|adim|ismim|öğrenciniz|ogrenciniz)[ \t]*[:=\-]?[ \t]+([A-ZÇĞİÖŞÜa-zçğıöşü]{2,22}(?:[ \t]+[A-ZÇĞİÖŞÜa-zçğıöşü]{2,22})?)[ \t]+([A-ZÇĞİÖŞÜa-zçğıöşü]{2,24}(?:-[A-ZÇĞİÖŞÜa-zçğıöşü]{2,24})?)(?=[ \t]*(?:$|[,.;:!?\r\n\(\[<]|\d|(?:çocuk|hukuk|psikoloji|mimarlık|mühendislik|bölüm|program|fakülte|ön|lisans|yüksek|doktora|hazırlık|sınıf|öğrenci|numaralı)))",
         RegexOptions.Compiled);
 
     // Adjacent student number anchor ("Semanur yıldız 2340022025" or "Mehmet Ali Yılmaz (2024123456)")
     private static readonly Regex AdjacentStudentIdNameRegex = new(
-        @"\b([A-ZÇĞİÖŞÜa-zçğıöşü]{2,22}(?:[ \t]+[A-ZÇĞİÖŞÜa-zçğıöşü]{2,22})?)[ \t]+([A-ZÇĞİÖŞÜa-zçğıöşü]{2,24}(?:-[A-ZÇĞİÖŞÜa-zçğıöşü]{2,24})?)(?=[ \t]*[\(\-–:]?[ \t]*(?:\[OGRENCI_NO(?:_\d+)?\]|\[TC_KIMLIK(?:_\d+)?\]|(?:1[0-9]|2[0-9])\d{7,8}))",
+        @"\b([A-ZÇĞİÖŞÜa-zçğıöşü]{2,22}(?:[ \t]+[A-ZÇĞİÖŞÜa-zçğıöşü]{2,22})?)[ \t]+([A-ZÇĞİÖŞÜa-zçğıöşü]{2,24}(?:-[A-ZÇĞİÖŞÜa-zçğıöşü]{2,24})?)(?=[ \t]*[\(\-–:=]?[ \t]*(?:\[OGRENCI_NO(?:_\d+)?\]|\[TC_KIMLIK(?:_\d+)?\]|(?:1[0-9]|2[0-9])\d{7,8}))",
         RegexOptions.Compiled);
 
     // Petition / sign-off name line ("Ahmet YILMAZ\nT.C. Kimlik No:" or "Mehmet Ali KAYA-DEMİR") — strictly [ \t]+!
@@ -113,8 +118,8 @@ public sealed class KvkkMaskingService
         RegexOptions.Compiled);
 
     private static readonly Regex OutboundPlaceholderRegex = new(
-        @"\[(?:AD_SOYAD|TC_KIMLIK|YABANCI_KIMLIK|OGRENCI_NO|TELEFON|EPOSTA|IBAN|KART_NO|PASAPORT|DOGUM_TARIHI|ADRES|SAGLIK_VERISI|BARKOD|BELGE_NO|SIFRE|TARİH|TARIH|OZEL_VERI)(?:_\d+)?\]|\bXXXXX\b",
-        RegexOptions.Compiled);
+        @"\[(?:AD_SOYAD|TC_KIMLIK|KIMLIK_NO|YABANCI_KIMLIK|OGRENCI_NO|TELEFON|EPOSTA|IBAN|KART_NO|PASAPORT|DOGUM_TARIHI|ADRES|SAGLIK_VERISI|BARKOD|BELGE_NO|SIFRE|TARİH|TARIH|OZEL_VERI)(?:_\d+)?\]|\bXXXXX\b",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     // Institutional, academic, geographic & non-name tokens that MUST NEVER be masked as person names.
     // IMPORTANT: Common Turkish given names (mehmet, fatih, sultan, bahar, eylul, baris, berat, nisan, mayis, haziran, ekim, kasim)
@@ -305,12 +310,12 @@ public sealed class KvkkMaskingService
         "keser", "kesici", "kesim", "keskinkilic", "keyif", "kibar", "kilicarslan", "kilicaslan", "kilinc", "kinali",
         "kiran", "kiraz", "kirbiyik", "kirik", "kiris", "kirli", "kirmizi", "kisa", "kisacik", "kizil",
         "kizilay", "kizilkaya", "kizilirmak", "kiziltas", "koca", "kocabas", "kocak", "kocakaya", "kocaman", "kocaoglu",
-        "kocatürk", "kocaturk", "kocer", "kocyiğit", "kocyigit", "kok", "koklu", "koksal", "kol", "kolcu",
+        "kocaturk", "kocer", "kocyigit", "kok", "koklu", "koksal", "kol", "kolcu",
         "kolukisa", "komur", "komurcu", "konak", "konuk", "koparan", "koprulu", "kor", "koral", "korkut",
         "koroglu", "koruk", "koseoglu", "kosar", "kosker", "koyuncu", "kozan", "kubat", "kucuk", "kucukay",
         "kula", "kulak", "kilicoglu", "kum", "kumru", "kunt", "kural", "kuran", "kurkcu", "kursun",
         "kurtaran", "kurtoglu", "kurtulus", "kuru", "kurucay", "kus", "kuscu", "kutlu", "kutluay", "kutsal",
-        "kuzu", "kuzucu", "maden", "malkoc", "manav", "marangoz", "mavi", "mavioğlu", "mavioglu", "mayda",
+        "kuzu", "kuzucu", "maden", "malkoc", "manav", "marangoz", "mavi", "mavioglu", "mayda",
         "memis", "menderes", "mengi", "menekse", "mercimek", "mercan", "meric", "mert", "mertoglu", "meseci",
         "mete", "metin", "mevlevi", "misirli", "mor", "moral", "mutlu", "mutluer", "nacar", "nacak",
         "nadir", "nalbant", "nalci", "nar", "narin", "nas", "nayir", "naz", "nazli", "nebati",
@@ -494,11 +499,11 @@ public sealed class KvkkMaskingService
         foreach (var kv in combined.OrderByDescending(k => k.Key.Length))
         {
             if (string.IsNullOrEmpty(kv.Value)) continue;
-            output = output.Replace(kv.Key, kv.Value, StringComparison.Ordinal);
-            if (kv.Key.EndsWith("_1]", StringComparison.Ordinal))
+            output = output.Replace(kv.Key, kv.Value, StringComparison.OrdinalIgnoreCase);
+            if (kv.Key.EndsWith("_1]", StringComparison.OrdinalIgnoreCase))
             {
-                var genericKey = kv.Key.Replace("_1]", "]");
-                output = output.Replace(genericKey, kv.Value, StringComparison.Ordinal);
+                var genericKey = kv.Key[..^3] + "]";
+                output = output.Replace(genericKey, kv.Value, StringComparison.OrdinalIgnoreCase);
             }
         }
         return output;
@@ -574,9 +579,15 @@ public sealed class KvkkMaskingService
             text = rx.Replace(text, m => Register("OZEL_VERI", m.Value));
         }
 
-        // 1. Layer-1 Email Header Cross-Injection (catches lowercase/diacritic-dropped names like "semanur yildiz"!)
+        // 1. Layer-1 Email Header Cross-Injection + Inline "Name <email>" extraction BEFORE email masking
         var headerCandidates = ExtractEmailHeaderNameCandidates(ctx);
-        foreach (var cand in headerCandidates.OrderByDescending(c => c.Length))
+        foreach (Match nm in NameBeforeAngleEmailRegex.Matches(text))
+        {
+            var inlineName = nm.Groups[1].Value.Trim();
+            if (!IsWhitelistedPhrase(inlineName) && inlineName.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length >= 2)
+                headerCandidates.Add(inlineName);
+        }
+        foreach (var cand in headerCandidates.Distinct(StringComparer.OrdinalIgnoreCase).OrderByDescending(c => c.Length))
         {
             if (IsWhitelistedPhrase(cand)) continue;
             text = ReplaceDiacriticInsensitiveWordSequence(text, cand, matched => Register("AD_SOYAD", matched));
@@ -592,11 +603,11 @@ public sealed class KvkkMaskingService
             return Register("EPOSTA", m.Value);
         });
 
-        // 3. TR IBAN (Mod-97 checksum verified!)
+        // 3. TR & International IBAN (Mod-97 checksum verified!)
         text = IbanRegex.Replace(text, m =>
-            IsValidTrIban(m.Value) ? Register("IBAN", m.Value) : m.Value);
+            IsValidIban(m.Value) ? Register("IBAN", m.Value) : m.Value);
 
-        // 4. Credit Card (Luhn verified)
+        // 4. Credit Card (Luhn verified — supports spaced, dashed, and contiguous 16-digit)
         text = CardRegex.Replace(text, m =>
             IsValidLuhn(m.Value) ? Register("KART_NO", m.Value) : m.Value);
 
@@ -604,14 +615,20 @@ public sealed class KvkkMaskingService
         text = PhoneRegex.Replace(text, m =>
         {
             var digits = Regex.Replace(m.Value, @"\D", "");
-            if (digits.EndsWith("2125218100")) return m.Value;
+            if (digits.EndsWith("2125218100") || digits.Length < 10) return m.Value;
             return Register("TELEFON", m.Value);
         });
 
-        // 6. Passports, Barcodes, Passwords, Birth Dates, Health/ICD-10
-        text = PassportRegex.Replace(text, m => m.Value.Replace(m.Groups[1].Value, Register("PASAPORT", m.Groups[1].Value)));
-        text = BarcodeRegex.Replace(text, m => m.Value.Replace(m.Groups[1].Value, Register("BARKOD", m.Groups[1].Value)));
-        text = PasswordRegex.Replace(text, m => m.Value.Replace(m.Groups[1].Value, Register("SIFRE", m.Groups[1].Value)));
+        // 6. Passports, Barcodes, Passwords, Birth Dates, Health/ICD-10 (exact capture offset replace — never corrupts prefix!)
+        static string ReplaceGroup(Match m, int groupIdx, string replacement)
+        {
+            var g = m.Groups[groupIdx];
+            int rel = g.Index - m.Index;
+            return m.Value[..rel] + replacement + m.Value[(rel + g.Length)..];
+        }
+        text = PassportRegex.Replace(text, m => ReplaceGroup(m, 1, Register("PASAPORT", m.Groups[1].Value)));
+        text = BarcodeRegex.Replace(text, m => ReplaceGroup(m, 1, Register("BARKOD", m.Groups[1].Value)));
+        text = PasswordRegex.Replace(text, m => ReplaceGroup(m, 1, Register("SIFRE", m.Groups[1].Value)));
         text = BirthDateRegex.Replace(text, m => $"{m.Groups[1].Value}: {Register("DOGUM_TARIHI", m.Groups[2].Value)}");
         text = HealthIcdRegex.Replace(text, m => Register("SAGLIK_VERISI", m.Value));
 
@@ -731,13 +748,13 @@ public sealed class KvkkMaskingService
         foreach (var kv in combined.OrderByDescending(k => k.Key.Length))
         {
             if (string.IsNullOrEmpty(kv.Value)) continue;
-            output = output.Replace(kv.Key, kv.Value, StringComparison.Ordinal);
+            output = output.Replace(kv.Key, kv.Value, StringComparison.OrdinalIgnoreCase);
 
             // Also support generic unindexed fallback ([AD_SOYAD] -> [AD_SOYAD_1]) if LLM dropped the _1 suffix
-            if (kv.Key.EndsWith("_1]", StringComparison.Ordinal))
+            if (kv.Key.EndsWith("_1]", StringComparison.OrdinalIgnoreCase))
             {
-                var genericKey = kv.Key.Replace("_1]", "]");
-                output = output.Replace(genericKey, kv.Value, StringComparison.Ordinal);
+                var genericKey = kv.Key[..^3] + "]";
+                output = output.Replace(genericKey, kv.Value, StringComparison.OrdinalIgnoreCase);
             }
         }
 
@@ -809,15 +826,36 @@ public sealed class KvkkMaskingService
         if (string.IsNullOrWhiteSpace(raw)) return false;
         var clean = Regex.Replace(raw.ToUpperInvariant(), @"[\s\-]", "");
         if (clean.Length != 26 || !clean.StartsWith("TR", StringComparison.Ordinal)) return false;
-        for (int i = 2; i < 26; i++)
-            if (clean[i] < '0' || clean[i] > '9') return false;
+        return IsValidIban(clean);
+    }
 
-        // Rearrange: move first 4 chars to end; T=29, R=27
-        var rearranged = clean[4..] + "2927" + clean.Substring(2, 2);
+    public static bool IsValidIban(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+        var clean = Regex.Replace(raw.ToUpperInvariant(), @"[\s\-]", "");
+        if (clean.Length < 15 || clean.Length > 34) return false;
+        if (!char.IsLetter(clean[0]) || !char.IsLetter(clean[1]) || !char.IsDigit(clean[2]) || !char.IsDigit(clean[3]))
+            return false;
+        if (clean.StartsWith("TR", StringComparison.Ordinal) && clean.Length != 26)
+            return false;
+
+        var rearranged = clean[4..] + clean[..4];
         int rem = 0;
         foreach (char c in rearranged)
         {
-            rem = (rem * 10 + (c - '0')) % 97;
+            if (c >= '0' && c <= '9')
+            {
+                rem = (rem * 10 + (c - '0')) % 97;
+            }
+            else if (c >= 'A' && c <= 'Z')
+            {
+                int val = c - 'A' + 10;
+                rem = (rem * 100 + val) % 97;
+            }
+            else
+            {
+                return false;
+            }
         }
         return rem == 1;
     }

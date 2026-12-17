@@ -225,9 +225,14 @@ public sealed class DocumentParserService
         return ("", false, null);
     }
 
+    private static readonly Regex HeaderPiiHintRegex = new(
+        @"(?i)\b(ad[ıi]?\s*soyad[ıi]?|tc\s*kimlik|t\.?c\.?\s*no|öğrenci\s*no|ogrenci\s*no|telefon|e-?posta|mail)\b",
+        RegexOptions.Compiled);
+
     /// <summary>
-    /// Inspects an Excel (.xlsx) workbook locally. If it contains >15 rows or >=3 student-ID-like numbers,
-    /// blocks bulk row extraction and returns ONLY sheet names + column headers (KVKK protection).
+    /// Inspects an Excel (.xlsx) workbook locally using streaming XmlReader (capped at 60 rows / 4 sheets).
+    /// Blocks bulk row extraction (>15 rows, >=3 student/TCKN numbers, OR PII-bearing column headers with >=3 rows)
+    /// and returns ONLY sheet names + column headers (KVKK protection).
     /// </summary>
     private static (string Text, bool BlockedBulkSpreadsheet, string? Notice) ExtractSafeXlsxSchemaSummary(string xlsxPath)
     {
@@ -239,9 +244,21 @@ public sealed class DocumentParserService
             if (ssEntry != null)
             {
                 using var ssStream = ssEntry.Open();
-                var ssDoc = XDocument.Load(ssStream);
-                foreach (var si in ssDoc.Descendants().Where(e => e.Name.LocalName == "si"))
-                    sharedStrings.Add(string.Concat(si.Descendants().Where(e => e.Name.LocalName == "t").Select(t => t.Value)));
+                using var reader = System.Xml.XmlReader.Create(ssStream, new System.Xml.XmlReaderSettings { DtdProcessing = System.Xml.DtdProcessing.Prohibit });
+                while (reader.Read() && sharedStrings.Count < 20000)
+                {
+                    if (reader.NodeType == System.Xml.XmlNodeType.Element && reader.LocalName == "si")
+                    {
+                        using var sub = reader.ReadSubtree();
+                        var sbSi = new StringBuilder();
+                        while (sub.Read())
+                        {
+                            if (sub.NodeType == System.Xml.XmlNodeType.Element && sub.LocalName == "t")
+                                sbSi.Append(sub.ReadElementContentAsString());
+                        }
+                        sharedStrings.Add(sbSi.ToString());
+                    }
+                }
             }
 
             var sheetEntries = archive.Entries
@@ -255,18 +272,42 @@ public sealed class DocumentParserService
             foreach (var se in sheetEntries.Take(4))
             {
                 using var sStream = se.Open();
-                var sDoc = XDocument.Load(sStream);
-                var rows = sDoc.Descendants().Where(e => e.Name.LocalName == "row").ToList();
+                using var xr = System.Xml.XmlReader.Create(sStream, new System.Xml.XmlReaderSettings { DtdProcessing = System.Xml.DtdProcessing.Prohibit });
+                int totalRowCount = 0;
                 int studentIdCount = 0;
-
                 var extractedRows = new List<string>();
-                foreach (var r in rows.Take(60))
+
+                while (xr.Read())
                 {
-                    var cells = new List<string>();
-                    foreach (var c in r.Elements().Where(e => e.Name.LocalName == "c"))
+                    if (xr.NodeType != System.Xml.XmlNodeType.Element || xr.LocalName != "row") continue;
+                    totalRowCount++;
+                    if (totalRowCount > 60)
                     {
-                        var tAttr = c.Attribute("t")?.Value;
-                        var vVal = c.Elements().FirstOrDefault(e => e.Name.LocalName == "v")?.Value ?? "";
+                        // Count up to 61+ without loading DOM into memory
+                        if (totalRowCount > 500) break;
+                        continue;
+                    }
+
+                    using var rowSub = xr.ReadSubtree();
+                    var cells = new List<string>();
+                    while (rowSub.Read())
+                    {
+                        if (rowSub.NodeType != System.Xml.XmlNodeType.Element || rowSub.LocalName != "c") continue;
+                        var tAttr = rowSub.GetAttribute("t");
+                        string vVal = "";
+                        if (!rowSub.IsEmptyElement)
+                        {
+                            using var cSub = rowSub.ReadSubtree();
+                            while (cSub.Read())
+                            {
+                                if (cSub.NodeType == System.Xml.XmlNodeType.Element && (cSub.LocalName == "v" || cSub.LocalName == "t"))
+                                {
+                                    vVal = cSub.ReadElementContentAsString();
+                                    break;
+                                }
+                            }
+                        }
+
                         string cellText = vVal;
                         if (tAttr == "s" && int.TryParse(vVal, out int sIdx) && sIdx >= 0 && sIdx < sharedStrings.Count)
                             cellText = sharedStrings[sIdx];
@@ -279,13 +320,15 @@ public sealed class DocumentParserService
                         extractedRows.Add(string.Join(" | ", cells));
                 }
 
-                if (rows.Count > 15 || studentIdCount >= 3)
+                var header = extractedRows.FirstOrDefault() ?? "(Başlık bulunamadı)";
+                bool headerHasPiiColumns = HeaderPiiHintRegex.IsMatch(header) && extractedRows.Count >= 3;
+                if (totalRowCount > 15 || studentIdCount >= 3 || headerHasPiiColumns)
                 {
                     blocked = true;
-                    var header = extractedRows.FirstOrDefault() ?? "(Başlık bulunamadı)";
-                    sb.AppendLine($"[Excel Sayfası: {Path.GetFileNameWithoutExtension(se.Name)} · Toplam {rows.Count} satır]");
+                    var rowLabel = totalRowCount > 500 ? "500+" : totalRowCount.ToString();
+                    sb.AppendLine($"[Excel Sayfası: {Path.GetFileNameWithoutExtension(se.Name)} · Toplam {rowLabel} satır]");
                     sb.AppendLine($"Sütun Başlıkları: {header}");
-                    sb.AppendLine("(KVKK koruması: Toplu liste satırları yerel bilgisayarda tutuldu, buluta gönderilmedi.)");
+                    sb.AppendLine("(KVKK koruması: Kişisel veri içeren tablo satırları yerel bilgisayarda tutuldu, buluta gönderilmedi.)");
                 }
                 else
                 {

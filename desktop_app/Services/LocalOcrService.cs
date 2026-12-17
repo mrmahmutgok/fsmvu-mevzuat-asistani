@@ -82,6 +82,9 @@ if ($tr) {
 
         var comma = imageBase64.IndexOf(',');
         var pureB64 = comma >= 0 ? imageBase64[(comma + 1)..] : imageBase64;
+        if (pureB64.Length > 20 * 1024 * 1024)
+            return new LocalOcrResult { Success = false, Error = "Görsel verisi 15 MB güvenlik sınırını aşıyor." };
+
         byte[] bytes;
         try
         {
@@ -219,6 +222,7 @@ if (-not $engine) {
 
 $file = Await-WinRT ([Windows.Storage.StorageFile]::GetFileFromPathAsync($ImgPath)) ([Windows.Storage.StorageFile])
 $stream = Await-WinRT ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+$bitmap = $null
 try {
     $decoder = Await-WinRT ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
     $bitmap = Await-WinRT ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
@@ -228,6 +232,7 @@ try {
         Write-Output $line.Text
     }
 } finally {
+    if ($bitmap) { $bitmap.Dispose() }
     if ($stream) { $stream.Dispose() }
 }
 ";
@@ -276,10 +281,20 @@ try {
                 psi.ArgumentList.Add(imageArg);
 
             using var proc = Process.Start(psi) ?? throw new InvalidOperationException("powershell.exe başlatılamadı.");
-            var outTask = proc.StandardOutput.ReadToEndAsync(ct);
-            var errTask = proc.StandardError.ReadToEndAsync(ct);
-            await proc.WaitForExitAsync(ct);
-            return (proc.ExitCode, await outTask, await errTask);
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(30));
+            try
+            {
+                var outTask = proc.StandardOutput.ReadToEndAsync(timeoutCts.Token);
+                var errTask = proc.StandardError.ReadToEndAsync(timeoutCts.Token);
+                await proc.WaitForExitAsync(timeoutCts.Token);
+                return (proc.ExitCode, await outTask, await errTask);
+            }
+            catch (OperationCanceledException)
+            {
+                try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { }
+                return (-1, "", "Yerel OCR zaman aşımına uğradı (30 sn).");
+            }
         }
         finally
         {

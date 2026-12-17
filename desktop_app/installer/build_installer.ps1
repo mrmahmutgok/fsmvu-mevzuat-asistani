@@ -2,8 +2,9 @@
 param(
     [string]$Version = "1.0.0",
     [string]$GithubRepo = "mrmahmutgok/fsmvu-mevzuat-asistani",
-    [string]$ReleaseNotes = "FSMVÜ Mevzuat Asistanı v1.0.0: @fsm.edu.tr kurumsal giriş ve Gmail Taslak entegrasyonu, Ortak Drive eşitlemesi, yerel KVKK gizleme ve çevrimdışı belge okuma, 67 resmî mevzuat ve 30 anlık hazır cevap, 4 resmî hesaplayıcı, Koyu Mod, görsel imza stüdyosu ve dijital imzalı otomatik güncelleme.",
-    [switch]$SkipSourcePreindex
+    [string]$ReleaseNotes = "FSMVÜ Mevzuat Asistanı v1.0.0: FSMVÜ yeni kurumsal kimliği × iOS Liquid Glass tasarım, eski Windows 10/11 uyumlu adaptif performans modu, @fsm.edu.tr kurumsal giriş ve Gmail Taslak entegrasyonu, Ortak Drive eşitlemesi, yerel KVKK gizleme ve çevrimdışı belge okuma, 67 resmî mevzuat, 4 resmî hesaplayıcı ve Ed25519 dijital imzalı otomatik güncelleme.",
+    [switch]$SkipSourcePreindex,
+    [switch]$OfflineWebView2
 )
 
 $ErrorActionPreference = 'Stop'
@@ -39,7 +40,6 @@ if (Test-Path $envLocalPath) {
 
 $oauthClientId = if (-not [string]::IsNullOrWhiteSpace($env:GOOGLE_OAUTH_CLIENT_ID)) { $env:GOOGLE_OAUTH_CLIENT_ID } elseif ($envMap.ContainsKey('GOOGLE_OAUTH_CLIENT_ID')) { $envMap['GOOGLE_OAUTH_CLIENT_ID'] } else { '' }
 $oauthClientSecret = if (-not [string]::IsNullOrWhiteSpace($env:GOOGLE_OAUTH_CLIENT_SECRET)) { $env:GOOGLE_OAUTH_CLIENT_SECRET } elseif ($envMap.ContainsKey('GOOGLE_OAUTH_CLIENT_SECRET')) { $envMap['GOOGLE_OAUTH_CLIENT_SECRET'] } else { '' }
-$appsScriptUrl = if (-not [string]::IsNullOrWhiteSpace($env:APPS_SCRIPT_WEBAPP_URL)) { $env:APPS_SCRIPT_WEBAPP_URL } elseif ($envMap.ContainsKey('APPS_SCRIPT_WEBAPP_URL')) { $envMap['APPS_SCRIPT_WEBAPP_URL'] } else { '' }
 $buildTimestampUtc = [long]((Get-Date).ToUniversalTime().ToString('yyyyMMddHHmmss'))
 
 if (-not (Test-Path $GeneratedDir)) { New-Item -ItemType Directory -Path $GeneratedDir -Force | Out-Null }
@@ -65,20 +65,13 @@ public static partial class BuildConfig
     {
         clientId = "$(Escape-CsString $oauthClientId)";
         clientSecret = "$(Escape-CsString $oauthClientSecret)";
-        appsScriptUrl = "$(Escape-CsString $appsScriptUrl)";
+        appsScriptUrl = "";
         buildTimestampUtc = ${buildTimestampUtc}L;
     }
 }
 "@
 [System.IO.File]::WriteAllText($BuildSecretsFile, $generatedCs, (New-Object System.Text.UTF8Encoding($false)))
 Write-Host "BuildSecrets.g.cs uretildi (UTC Derleme Damgasi: $buildTimestampUtc | OAuth Hazir: $(-not [string]::IsNullOrWhiteSpace($oauthClientId)))" -ForegroundColor Gray
-
-# Keep visible version synced in .csproj (v1.0.0)
-$csprojText = Get-Content $Csproj -Raw -Encoding UTF8
-$csprojText = [regex]::Replace($csprojText, '<Version>[^<]+</Version>', "<Version>$Version</Version>")
-$csprojText = [regex]::Replace($csprojText, '<AssemblyVersion>[^<]+</AssemblyVersion>', "<AssemblyVersion>$Version.0</AssemblyVersion>")
-$csprojText = [regex]::Replace($csprojText, '<FileVersion>[^<]+</FileVersion>', "<FileVersion>$Version.0</FileVersion>")
-[System.IO.File]::WriteAllText($Csproj, $csprojText, (New-Object System.Text.UTF8Encoding($false)))
 
 Write-Host "=== 1/6: Ikon ve Corpus Kontrol Ediliyor (v$Version) ===" -ForegroundColor Cyan
 if (-not $SkipSourcePreindex) {
@@ -93,8 +86,16 @@ if (-not $SkipSourcePreindex) {
 
 Write-Host "=== 2/6: .NET 10 Self-Contained Release Derleniyor (v$Version) ===" -ForegroundColor Cyan
 if (Test-Path $PublishDir) { Remove-Item -Recurse -Force $PublishDir }
-dotnet publish $Csproj -c Release -r win-x64 --self-contained true -p:PublishReadyToRun=true -o $PublishDir
+dotnet publish $Csproj -c Release -r win-x64 --self-contained true -p:PublishReadyToRun=true -p:DebugType=none -p:DebugSymbols=false -p:Version=$Version -p:AssemblyVersion="$Version.0" -p:FileVersion="$Version.0" -o $PublishDir
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish basarisiz oldu.' }
+
+# Build-gate integrity assertions (0 PDB, offline fonts & corpus present)
+$pdbCount = @(Get-ChildItem -Path $PublishDir -Recurse -Filter '*.pdb' -ErrorAction SilentlyContinue).Count
+if ($pdbCount -gt 0) { throw "Release publish dizininde $pdbCount adet .pdb bulundu (0 olmali)." }
+$fontCount = @(Get-ChildItem -Path (Join-Path $PublishDir 'wwwroot\fonts') -Filter '*.woff2' -ErrorAction SilentlyContinue).Count
+if ($fontCount -lt 4) { throw "Yerel WOFF2 fontlar eksik ($fontCount/4)." }
+if (-not (Test-Path (Join-Path $PublishDir 'PrebuiltData\preindexed_corpus.json'))) { throw 'PrebuiltData/preindexed_corpus.json eksik.' }
+Write-Host "[GATE OK] 0 .pdb | $fontCount yerel WOFF2 font | preindexed_corpus.json hazir" -ForegroundColor Green
 
 Write-Host "=== 3/6: Derlenen EXE Otomatik Self-Test Calistiriliyor ===" -ForegroundColor Cyan
 $ExePath = Join-Path $PublishDir 'FSMVU_Mevzuat_Asistani.exe'
@@ -105,15 +106,35 @@ if ($proc.ExitCode -ne 0) { throw "Self-test basarisiz oldu (ExitCode=$($proc.Ex
 
 Write-Host "=== 4/6: Tek Parca Windows 10/11 Setup EXE Olusturuluyor ===" -ForegroundColor Cyan
 $WebView2Dir = Join-Path $ScriptDir 'prereqs'
-$WebView2Setup = Join-Path $WebView2Dir 'MicrosoftEdgeWebview2Setup.exe'
-if (-not (Test-Path $WebView2Setup)) {
-    Write-Host "WebView2 Bootstrapper indiriliyor (ilk derleme / CI)..." -ForegroundColor Yellow
-    if (-not (Test-Path $WebView2Dir)) { New-Item -ItemType Directory -Path $WebView2Dir -Force | Out-Null }
-    Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $WebView2Setup -UseBasicParsing
-    if (-not (Test-Path $WebView2Setup) -or (Get-Item $WebView2Setup).Length -lt 500000) {
-        throw 'MicrosoftEdgeWebview2Setup.exe indirilemedi veya bozuk.'
+if (-not (Test-Path $WebView2Dir)) { New-Item -ItemType Directory -Path $WebView2Dir -Force | Out-Null }
+
+$isccArgs = @("/DMyAppVersion=$Version")
+if ($OfflineWebView2) {
+    $WebView2Setup = Join-Path $WebView2Dir 'MicrosoftEdgeWebView2RuntimeInstallerX64.exe'
+    if (-not (Test-Path $WebView2Setup)) {
+        Write-Host "WebView2 Offline Standalone x64 indiriliyor..." -ForegroundColor Yellow
+        Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124701' -OutFile $WebView2Setup -UseBasicParsing
+        if (-not (Test-Path $WebView2Setup) -or (Get-Item $WebView2Setup).Length -lt 50MB) {
+            throw 'MicrosoftEdgeWebView2RuntimeInstallerX64.exe indirilemedi veya bozuk.'
+        }
+    }
+    $isccArgs += '/DOfflineWebView2=1'
+} else {
+    $WebView2Setup = Join-Path $WebView2Dir 'MicrosoftEdgeWebview2Setup.exe'
+    if (-not (Test-Path $WebView2Setup)) {
+        Write-Host "WebView2 Bootstrapper indiriliyor (ilk derleme / CI)..." -ForegroundColor Yellow
+        Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $WebView2Setup -UseBasicParsing
+        if (-not (Test-Path $WebView2Setup) -or (Get-Item $WebView2Setup).Length -lt 500000) {
+            throw 'MicrosoftEdgeWebview2Setup.exe indirilemedi veya bozuk.'
+        }
     }
 }
+
+$wvSig = Get-AuthenticodeSignature -FilePath $WebView2Setup
+if ($wvSig.Status -ne 'Valid' -or $wvSig.SignerCertificate.Subject -notmatch 'Microsoft Corporation') {
+    throw "WebView2 kurulum dosyasi Microsoft Authenticode imzasini gecemedi: Status=$($wvSig.Status)"
+}
+Write-Host "[GATE OK] WebView2 Microsoft Authenticode imzasi dogrulandi." -ForegroundColor Green
 
 $Iscc = @(
     'C:\Program Files (x86)\Inno Setup 6\ISCC.exe',
@@ -121,7 +142,8 @@ $Iscc = @(
 ) | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $Iscc) { throw 'Inno Setup 6 (ISCC.exe) bulunamadi.' }
 
-& $Iscc "/DMyAppVersion=$Version" $IssFile
+$isccArgs += $IssFile
+& $Iscc @isccArgs
 if ($LASTEXITCODE -ne 0) { throw 'ISCC derlemesi basarisiz oldu.' }
 
 $SetupName = "FSMVU_Mevzuat_Asistani_Kurulum_v$Version.exe"
