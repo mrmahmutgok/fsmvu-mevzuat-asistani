@@ -304,7 +304,7 @@ public sealed class AppSettings
 
     // UI & Desktop behavior
     public bool DarkMode { get; set; } = false;
-    public string PerfMode { get; set; } = "auto"; // "auto" | "full" | "lite"
+    public string PerfMode { get; set; } = "standard"; // "standard" | "auto" | "lite"
     public bool SidebarCollapsed { get; set; } = false;
     public bool MinimizeToTrayOnClose { get; set; } = true;
     public bool TrayBalloonShown { get; set; } = false;
@@ -328,7 +328,7 @@ public sealed class SettingsViewDto
     public string SharedDriveLastSyncAt { get; set; } = "";
     public string NotebookUrl { get; set; } = "";
     public bool DarkMode { get; set; }
-    public string PerfMode { get; set; } = "auto";
+    public string PerfMode { get; set; } = "standard";
     public bool SidebarCollapsed { get; set; }
     public bool MinimizeToTrayOnClose { get; set; } = true;
     public bool HideSystemMailAlerts { get; set; } = true;

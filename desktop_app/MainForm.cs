@@ -200,7 +200,7 @@ public sealed class MainForm : Form
     }
 
     private static Color GetThemeCanvasColor(bool darkMode) =>
-        darkMode ? Color.FromArgb(10, 15, 20) : Color.FromArgb(244, 245, 247);
+        darkMode ? Color.FromArgb(12, 19, 25) : Color.FromArgb(232, 238, 243);
 
     private void ApplyNativeWindowEffects(bool darkMode)
     {
@@ -1276,7 +1276,7 @@ public sealed class MainForm : Form
         if (payload["perfMode"] is not null)
         {
             var pm = payload["perfMode"]!.GetValue<string>().Trim().ToLowerInvariant();
-            cfg.PerfMode = pm is "auto" or "full" or "lite" ? pm : "auto";
+            cfg.PerfMode = pm is "standard" or "auto" or "lite" ? pm : (pm == "full" ? "standard" : "standard");
         }
         if (payload["sidebarCollapsed"] is not null)
             cfg.SidebarCollapsed = payload["sidebarCollapsed"]!.GetValue<bool>();

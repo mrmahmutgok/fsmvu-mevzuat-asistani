@@ -9,29 +9,35 @@
     duyurular: 'Güncel Duyurular',
     kutuphane: 'Mevzuat Kütüphanesi',
     takvim: '2026–2027 Akademik Takvim',
-    kaynaklar: 'Ortak Drive ve Mevzuat Merkezi',
-    kvkk: 'Harici Metin Maskeleyici',
+    kaynaklar: 'Ortak Drive ve Kaynak Yönetimi',
+    kvkk: 'KVKK Metin Maskeleyici',
     ayarlar: 'Ayarlar ve Kurumsal İmza'
   };
 
+  // 4 focused 2x2 starter cards per audience (reduced noise)
   const STARTER_PROMPTS = {
     personel: [
       'Azami süresini dolduran öğrenciye verilecek 1. ve 2. ek sınav şartları nelerdir?',
       'Kurum içi yatay geçişte öğrencinin mevcut giriş bursu devam eder mi?',
-      'Bütünleme sınavına kimler girebilir ve başarı notu nasıl hesaplanır?',
       'Çift Anadal (ÇAP) başvurusunda minimum GANO, başarı dilimi ve ücret şartları nelerdir?',
-      'Reşit öğrencinin not veya kayıt bilgisi velisine verilebilir mi (KVKK)?',
-      'Ek Madde-1 (Merkezi Yerleştirme Puanı) ile yatay geçiş şartları nelerdir?'
+      'Reşit öğrencinin not veya kayıt bilgisi velisine verilebilir mi (KVKK)?'
     ],
     ogrenci: [
       'Tek ders sınavına kimler başvurabilir ve şartları nelerdir?',
       'Mazeret sınavı başvurusu nasıl yapılır ve hangi sınavlarda geçerlidir?',
       'Kayıt dondurma süresi en fazla ne kadardır ve bursumu etkiler mi?',
-      'Yaz okulunda başka üniversiteden ders alabilir miyim?',
-      'Diploma nasıl teslim alınır? Vekâletle teslim alınabilir mi?',
-      'Askerlik erteleme (tecil) yaş ve süre sınırları nelerdir?'
+      'Diploma nasıl teslim alınır? Vekâletle teslim alınabilir mi?'
     ]
   };
+
+  // Library 5 main grouped pills (remaining sub-categories go to 'Diğer Kategoriler' dropdown)
+  const LIB_MAIN_GROUPS = [
+    { id: 'Tümü', label: 'Tümü', match: () => true },
+    { id: 'Yönetmelikler', label: 'Yönetmelikler', match: (c) => /yönetmelik/i.test(c) && !/yök|kanun/i.test(c) },
+    { id: 'Yönergeler', label: 'Yönergeler', match: (c) => /yönerge|usul|esas/i.test(c) },
+    { id: 'YÖK ve Kanunlar', label: 'YÖK ve Kanunlar', match: (c) => /yök|kanun|resmî gazete|üst mevzuat/i.test(c) },
+    { id: 'Kılavuz ve Formlar', label: 'Kılavuz ve Formlar', match: (c) => /kılavuz|form|dilekçe/i.test(c) }
+  ];
 
   const ACTION_TIMEOUTS_MS = {
     oauthSignIn: 210000,
@@ -54,6 +60,7 @@
   const state = {
     bootstrap: null,
     activeTab: 'asistan',
+    activeCalcTab: 'azami',
     starterAudience: 'personel',
     sessions: [],
     activeSessionId: null,
@@ -75,16 +82,17 @@
     draftModalContext: null,
     // Filters
     annBoard: 'Tümü',
-    libCategory: 'Tümü',
+    libMainGroup: 'Tümü',
+    libExactCategory: '',
     calPeriod: 'Tümü',
     lastFilteredCalEvents: [],
     pendingUpdate: null,
     kvkkLastVault: {},
     privacyBlur: false,
     darkMode: false,
-    perfMode: 'auto',
-    autoLiteTriggered: false,
+    perfMode: 'standard',
     sidebarCollapsed: false,
+    rightRailHidden: false,
     // Signature studio state
     sigUseImage: false,
     sigImageFileName: '',
@@ -164,7 +172,7 @@
   }
 
   // =========================================================================
-  // Initialization & Adaptive Performance Engine
+  // Initialization & Balanced Glass Performance Engine (No False Auto-Lite)
   // =========================================================================
   async function init() {
     bindHostEvents();
@@ -174,7 +182,10 @@
     renderStarterPrompts();
     renderKvkkVaultFields();
     updateYatayFieldVisibility();
-    startAutoFpsMonitor();
+    renderStudentContextChips();
+
+    // Auto-hide right rail only on narrow screens (<1320px)
+    applyRightRailUi(window.innerWidth < 1320);
 
     window.addEventListener('beforeunload', () => {
       releaseActiveMailLock();
@@ -196,59 +207,41 @@
       const savedRail = localStorage.getItem(STORAGE_RAIL_KEY) === '1';
       applySidebarCollapsedUi(savedRail);
 
-      const savedPerf = localStorage.getItem(STORAGE_PERF_KEY) || 'auto';
+      const savedPerf = localStorage.getItem(STORAGE_PERF_KEY) || 'standard';
       applyPerfModeUi(savedPerf);
     } catch {}
   }
 
   function resolveEffectivePerf(mode) {
     if (mode === 'lite') return 'lite';
-    if (mode === 'full') return 'full';
+    if (mode === 'standard' || mode === 'full') return 'standard';
     try {
       const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const lowCores = typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 4;
-      const lowMem = typeof navigator.deviceMemory === 'number' && navigator.deviceMemory > 0 && navigator.deviceMemory <= 4;
-      if (reduced || lowCores || lowMem || state.autoLiteTriggered) return 'lite';
+      const veryLowCores = typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 2;
+      if (reduced || veryLowCores) return 'lite';
     } catch {}
-    return 'full';
+    return 'standard';
   }
 
   function applyPerfModeUi(mode) {
-    const valid = ['auto', 'full', 'lite'].includes(mode) ? mode : 'auto';
-    state.perfMode = valid;
-    const effective = resolveEffectivePerf(valid);
+    const normalized = mode === 'full' ? 'standard' : (['standard', 'auto', 'lite'].includes(mode) ? mode : 'standard');
+    state.perfMode = normalized;
+    const effective = resolveEffectivePerf(normalized);
     document.documentElement.setAttribute('data-perf', effective);
-    try { localStorage.setItem(STORAGE_PERF_KEY, valid); } catch {}
+    try { localStorage.setItem(STORAGE_PERF_KEY, normalized); } catch {}
 
     const btn = byId('topPerfModeBtn');
+    const lbl = byId('topPerfModeLbl');
     if (btn) {
       btn.classList.toggle('active', effective === 'lite');
       btn.title = effective === 'lite'
-        ? 'Hafif Performans Modu Aktif (Tam Cam için tıklayın)'
-        : 'Liquid Glass Cam Modu Aktif (Hafif Mod için tıklayın)';
+        ? 'Hafif Performans Modu Aktif (Dengeli Cam için tıklayın)'
+        : 'Dengeli Cam Modu Aktif (Hafif Performans Modu için tıklayın)';
     }
-    const sel = byId('setPerfMode');
-    if (sel && !state.settingsDirty) sel.value = valid;
-  }
+    if (lbl) lbl.textContent = effective === 'lite' ? 'Hafif' : 'Cam';
 
-  function startAutoFpsMonitor() {
-    if (state.perfMode !== 'auto' || resolveEffectivePerf('auto') === 'lite') return;
-    let frames = 0;
-    let start = performance.now();
-    function tick(now) {
-      frames++;
-      const elapsed = now - start;
-      if (elapsed >= 3000) {
-        const fps = (frames * 1000) / Math.max(1, elapsed);
-        if (frames >= 20 && fps < 42 && state.perfMode === 'auto') {
-          state.autoLiteTriggered = true;
-          applyPerfModeUi('auto');
-        }
-        return;
-      }
-      requestAnimationFrame(tick);
-    }
-    requestAnimationFrame(tick);
+    const sel = byId('setPerfMode');
+    if (sel && !state.settingsDirty) sel.value = normalized;
   }
 
   function applySidebarCollapsedUi(collapsed) {
@@ -260,6 +253,17 @@
     if (btn) btn.classList.toggle('active', state.sidebarCollapsed);
   }
 
+  function applyRightRailUi(hidden) {
+    state.rightRailHidden = !!hidden;
+    const rail = byId('chatRail');
+    if (rail) rail.classList.toggle('hidden-rail', state.rightRailHidden);
+    const btn = byId('chatRailToggleBtn');
+    if (btn) {
+      btn.classList.toggle('active', !state.rightRailHidden);
+      btn.title = state.rightRailHidden ? 'Takvim ve duyuru panelini göster' : 'Takvim ve duyuru panelini gizle';
+    }
+  }
+
   function applyDarkModeUi(isDark) {
     state.darkMode = !!isDark;
     document.documentElement.classList.remove('dark-mode-init');
@@ -267,14 +271,15 @@
     try { localStorage.setItem(STORAGE_DARK_KEY, state.darkMode ? '1' : '0'); } catch {}
 
     const dmBtn = byId('topDarkModeBtn');
+    const dmLbl = byId('topDarkModeLbl');
     const iconUse = byId('topDarkModeIcon')?.querySelector('use');
     if (iconUse) iconUse.setAttribute('href', state.darkMode ? '#ic-sun' : '#ic-moon');
+    if (dmLbl) dmLbl.textContent = state.darkMode ? 'Açık' : 'Koyu';
     if (dmBtn) {
       dmBtn.classList.toggle('active', state.darkMode);
       dmBtn.title = state.darkMode ? 'Açık Temaya Geç' : 'Koyu Temaya Geç';
     }
 
-    // D21: Re-render open sandboxed iframes so their background/text matches active theme
     if (state.selectedMailObj && state.selectedMailObj.htmlBody) {
       const mFrame = byId('mailHtmlPreviewFrame');
       if (mFrame) mFrame.srcdoc = wrapMailHtmlWithCsp(state.selectedMailObj.htmlBody);
@@ -302,11 +307,6 @@
 
     setText('navDocCount', data.stats?.totalDocs ?? 67);
     setText('navAnnCount', data.stats?.announcementCount ?? 0);
-    setText('navCalCount', data.stats?.calendarCount ?? 90);
-    setText('wDocs', data.stats?.totalDocs ?? 67);
-    setText('wVerifiedFaqs', data.stats?.verifiedFaqCount ?? 30);
-    setText('wAnns', data.stats?.announcementCount ?? 0);
-    setText('wCal', data.stats?.calendarCount ?? 90);
     setText('sidebarVersion', `v${data.appVersion || '1.0.0'} · Öğrenci İşleri Büro Görevlisi`);
     setText(
       'aboutBuildInfo',
@@ -328,7 +328,34 @@
     renderHistorySelect();
   }
 
+  function closeAllFloatingPopovers() {
+    const ctx = byId('studentCtxBar');
+    if (ctx) ctx.style.display = 'none';
+    const qPop = byId('quotaPopover');
+    if (qPop) qPop.style.display = 'none';
+    const mMenu = byId('mailMoreMenu');
+    if (mMenu) mMenu.style.display = 'none';
+    byId('mailMoreMenuBtn')?.setAttribute('aria-expanded', 'false');
+  }
+
   function bindAllEvents() {
+    // Global click-outside dismissal for popovers & dropdowns
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('#studentCtxBar, #ctxToggleBtn')) {
+        const ctx = byId('studentCtxBar');
+        if (ctx) ctx.style.display = 'none';
+      }
+      if (!e.target.closest('#quotaPopover, #quotaCompactBtn')) {
+        const qPop = byId('quotaPopover');
+        if (qPop) qPop.style.display = 'none';
+      }
+      if (!e.target.closest('#mailMoreMenu, #mailMoreMenuBtn')) {
+        const mMenu = byId('mailMoreMenu');
+        if (mMenu) mMenu.style.display = 'none';
+        byId('mailMoreMenuBtn')?.setAttribute('aria-expanded', 'false');
+      }
+    });
+
     // Global keyboard shortcuts
     document.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -341,19 +368,19 @@
       } else if (e.key === 'Escape') {
         if (state.privacyBlur) togglePrivacyBlur();
         else {
+          closeAllFloatingPopovers();
           closeDrawer();
           closeEmailModal();
           closeTransformModal();
-          byId('chatRail')?.classList.remove('open');
         }
       }
     });
 
-    // Global image paste when Assistant tab is active (D24)
+    // Global image paste when Assistant tab is active
     document.addEventListener('paste', (e) => {
       if (state.activeTab !== 'asistan') return;
       const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
-      if (e.target && e.target.id === 'chatInput') return; // Handled directly on chatInput
+      if (e.target && e.target.id === 'chatInput') return;
       if (tag === 'input' || tag === 'textarea') return;
       const items = e.clipboardData?.items;
       if (!items) return;
@@ -388,9 +415,8 @@
       applySidebarCollapsedUi(!state.sidebarCollapsed);
       try { await invokeHost('saveSettings', { sidebarCollapsed: state.sidebarCollapsed }); } catch {}
     });
-    byId('chatRailToggleBtn')?.addEventListener('click', () => {
-      byId('chatRail')?.classList.toggle('open');
-    });
+    byId('chatRailToggleBtn')?.addEventListener('click', () => applyRightRailUi(!state.rightRailHidden));
+    byId('chatRailCloseBtn')?.addEventListener('click', () => applyRightRailUi(true));
 
     document.querySelectorAll('.side-nav-btn[data-tab]').forEach((btn) => {
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
@@ -441,13 +467,39 @@
       });
     });
 
-    // Student context chips reset
+    // Progressive Disclosure: Student Context Popover & Active Chips
+    byId('ctxToggleBtn')?.addEventListener('click', () => {
+      const pop = byId('studentCtxBar');
+      if (!pop) return;
+      const open = pop.style.display === 'none';
+      closeAllFloatingPopovers();
+      pop.style.display = open ? 'block' : 'none';
+    });
+    byId('ctxCloseBtn')?.addEventListener('click', () => {
+      if (byId('studentCtxBar')) byId('studentCtxBar').style.display = 'none';
+    });
+    ['ctxLevel', 'ctxEntryYear', 'ctxChannel', 'ctxScholarship'].forEach((id) => {
+      byId(id)?.addEventListener('change', renderStudentContextChips);
+    });
     byId('ctxResetBtn')?.addEventListener('click', () => {
       ['ctxLevel', 'ctxEntryYear', 'ctxChannel', 'ctxScholarship'].forEach((id) => {
         const el = byId(id);
         if (el) el.value = '';
       });
+      renderStudentContextChips();
       showToast('Öğrenci bağlam filtreleri sıfırlandı.');
+    });
+
+    // Progressive Disclosure: Compact Quota Popover
+    byId('quotaCompactBtn')?.addEventListener('click', () => {
+      const pop = byId('quotaPopover');
+      if (!pop) return;
+      const open = pop.style.display === 'none';
+      closeAllFloatingPopovers();
+      pop.style.display = open ? 'block' : 'none';
+    });
+    byId('quotaPopoverCloseBtn')?.addEventListener('click', () => {
+      if (byId('quotaPopover')) byId('quotaPopover').style.display = 'none';
     });
 
     // Chat form, auto-resize, paste screenshot (offline OCR), pre-mask
@@ -494,18 +546,32 @@
         showToast(err.message, true);
       }
     });
-    byId('quotaConnectApiBtn')?.addEventListener('click', () => switchTab('ayarlar'));
+    byId('quotaConnectApiBtn')?.addEventListener('click', () => {
+      closeAllFloatingPopovers();
+      switchTab('ayarlar');
+    });
     byId('quotaRealLinkBtn')?.addEventListener('click', () => invokeHost('openUrl', { url: 'https://aistudio.google.com/rate-limit' }).catch(() => {}));
 
-    // Mail Center (Draft-Only + Group Guard + Sheets Locks)
+    // Mail Center (Single Bar + 'Diğer' Dropdown)
+    byId('mailMoreMenuBtn')?.addEventListener('click', () => {
+      const menu = byId('mailMoreMenu');
+      if (!menu) return;
+      const open = menu.style.display === 'none';
+      closeAllFloatingPopovers();
+      menu.style.display = open ? 'flex' : 'none';
+      byId('mailMoreMenuBtn')?.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
     byId('mailOAuthSignInBtn')?.addEventListener('click', handleOAuthSignIn);
-    byId('mailOAuthSignOutBtn')?.addEventListener('click', handleOAuthSignOut);
+    byId('mailOAuthSignOutBtn')?.addEventListener('click', () => { closeAllFloatingPopovers(); handleOAuthSignOut(); });
     byId('mailRefreshBtn')?.addEventListener('click', () => loadMailFolder(state.mailFolder, true));
-    byId('mailSyncDriveBtn')?.addEventListener('click', handleSyncSharedDrive);
-    byId('mailOpenWebBtn')?.addEventListener('click', () => invokeHost('openUrl', { url: 'https://mail.google.com/' }).catch(() => {}));
-    byId('mailQuickManualBtn')?.addEventListener('click', () => openEmailDraftModal({
-      to: '', subject: '', body: '', incomingMessage: '', senderName: '', senderEmail: '', threadId: '', inReplyTo: '', groupWarning: ''
-    }));
+    byId('mailSyncDriveBtn')?.addEventListener('click', () => { closeAllFloatingPopovers(); handleSyncSharedDrive(); });
+    byId('mailOpenWebBtn')?.addEventListener('click', () => { closeAllFloatingPopovers(); invokeHost('openUrl', { url: 'https://mail.google.com/' }).catch(() => {}); });
+    byId('mailQuickManualBtn')?.addEventListener('click', () => {
+      closeAllFloatingPopovers();
+      openEmailDraftModal({
+        to: '', subject: '', body: '', incomingMessage: '', senderName: '', senderEmail: '', threadId: '', inReplyTo: '', groupWarning: ''
+      });
+    });
     byId('mailHideSystemToggle')?.addEventListener('change', (e) => {
       const checked = !!e.target.checked;
       renderMailCategoryBar();
@@ -523,7 +589,10 @@
       });
     });
 
-    // Calculators (4 official engines + conditional inputs + Enter submit)
+    // Calculators Studio Selector (1 active tool at a time)
+    document.querySelectorAll('#calcSelectorBar .calc-sel-card').forEach((btn) => {
+      btn.addEventListener('click', () => switchCalcTab(btn.dataset.calcTab || 'azami'));
+    });
     byId('calcAzamiBtn')?.addEventListener('click', runCalcAzami);
     byId('calcBursBtn')?.addEventListener('click', runCalcBurs);
     byId('calcYatayBtn')?.addEventListener('click', runCalcYatay);
@@ -532,8 +601,7 @@
 
     document.querySelectorAll('.calc-card').forEach((card) => {
       card.addEventListener('keydown', (e) => {
-        if (e.key !== 'Enter') return;
-        if (e.target.tagName !== 'INPUT') return;
+        if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
         e.preventDefault();
         const kind = card.dataset.calcForm;
         if (kind === 'azami') runCalcAzami();
@@ -548,12 +616,27 @@
     byId('annOpenWebBtn')?.addEventListener('click', () => invokeHost('openUrl', { url: 'https://ogrenci.fsm.edu.tr/' }).catch(() => {}));
     byId('annSearchInput')?.addEventListener('input', debounce(renderAnnouncementsView, 120));
 
-    // Library
+    // Library (5 main pills + 'Diğer Kategoriler' dropdown)
     byId('libSearchInput')?.addEventListener('input', debounce(handleLibrarySearch, 120));
     byId('libOpenFolderBtn')?.addEventListener('click', () => invokeHost('openDataFolder', { which: 'sources' }).catch(() => {}));
+    byId('libOtherCatSelect')?.addEventListener('change', (e) => {
+      const val = e.target.value || '';
+      if (val) {
+        state.libExactCategory = val;
+        state.libMainGroup = '';
+      } else {
+        state.libExactCategory = '';
+        state.libMainGroup = 'Tümü';
+      }
+      renderLibraryView();
+    });
 
-    // Calendar
+    // Calendar (Single filter strip with period select)
     byId('calSearchInput')?.addEventListener('input', debounce(renderCalendarView, 120));
+    byId('calPeriodSelect')?.addEventListener('change', (e) => {
+      state.calPeriod = e.target.value || 'Tümü';
+      renderCalendarView();
+    });
     byId('calShowPastToggle')?.addEventListener('change', renderCalendarView);
     byId('calLevelSelect')?.addEventListener('change', renderCalendarView);
     byId('calAudienceSelect')?.addEventListener('change', renderCalendarView);
@@ -679,9 +762,7 @@
       byId(id)?.addEventListener('input', markSettingsDirty);
     });
 
-    byId('setPerfMode')?.addEventListener('change', (e) => {
-      applyPerfModeUi(e.target.value);
-    });
+    byId('setPerfMode')?.addEventListener('change', (e) => applyPerfModeUi(e.target.value));
     byId('setAiProvider')?.addEventListener('change', toggleProviderSettingsVisibility);
     byId('openAiStudioBtn')?.addEventListener('click', () => invokeHost('openUrl', { url: 'https://aistudio.google.com/apikey' }).catch(() => {}));
     byId('clearApiKeyBtn')?.addEventListener('click', async () => {
@@ -699,14 +780,8 @@
     byId('checkUpdatesNowBtn')?.addEventListener('click', handleCheckUpdatesManual);
 
     // Visual Signature Studio tabs & inputs
-    byId('sigModeTemplateBtn')?.addEventListener('click', () => {
-      state.sigDirty = true;
-      setSignatureMode(false);
-    });
-    byId('sigModeImageBtn')?.addEventListener('click', () => {
-      state.sigDirty = true;
-      setSignatureMode(true);
-    });
+    byId('sigModeTemplateBtn')?.addEventListener('click', () => { state.sigDirty = true; setSignatureMode(false); });
+    byId('sigModeImageBtn')?.addEventListener('click', () => { state.sigDirty = true; setSignatureMode(true); });
     byId('pickSigImgBtn')?.addEventListener('click', handlePickSignatureImage);
     byId('clearSigImgBtn')?.addEventListener('click', () => {
       state.sigDirty = true;
@@ -729,7 +804,7 @@
     });
     byId('updateDismissBtn')?.addEventListener('click', () => { byId('updateBanner').style.display = 'none'; });
 
-    // Drawer & Modals (including backdrop click dismissal)
+    // Drawer & Modals
     byId('drawerCloseBtn')?.addEventListener('click', closeDrawer);
     byId('docDrawerBackdrop')?.addEventListener('click', (e) => { if (e.target === byId('docDrawerBackdrop')) closeDrawer(); });
     byId('drawerOpenExternalBtn')?.addEventListener('click', () => {
@@ -768,7 +843,7 @@
   }
 
   // =========================================================================
-  // Theme, Perf Mode, Privacy Shield & Tab Switching
+  // Theme, Perf Mode, Privacy Shield & Navigation
   // =========================================================================
   async function toggleDarkMode() {
     applyDarkModeUi(!state.darkMode);
@@ -777,9 +852,9 @@
 
   async function togglePerfModeQuick() {
     const curEff = resolveEffectivePerf(state.perfMode);
-    const nextMode = curEff === 'lite' ? 'full' : 'lite';
+    const nextMode = curEff === 'lite' ? 'standard' : 'lite';
     applyPerfModeUi(nextMode);
-    showToast(nextMode === 'lite' ? 'Hafif Performans Modu açıldı (düşük GPU kullanımı).' : 'Liquid Glass Cam Modu açıldı.');
+    showToast(nextMode === 'lite' ? 'Hafif Performans Modu açıldı.' : 'Dengeli Cam Modu açıldı.');
     try { await invokeHost('saveSettings', { perfMode: nextMode }); } catch {}
   }
 
@@ -789,8 +864,8 @@
     const btn = byId('topPrivacyToggleBtn');
     const useEl = btn?.querySelector('use');
     if (btn) {
-      btn.classList.toggle('active', state.privacyBlur);
-      btn.title = state.privacyBlur ? 'Gizlilik Kalkanını Kaldır (Ctrl+Shift+H)' : 'Ekran Gizliliği (Ctrl+Shift+H)';
+      btn.classList.toggle('active-danger', state.privacyBlur);
+      btn.title = state.privacyBlur ? 'Gizlilik Kalkanını Kaldır (Ctrl+Shift+H)' : 'Banko Ekran Gizliliği (Ctrl+Shift+H)';
     }
     if (useEl) useEl.setAttribute('href', state.privacyBlur ? '#ic-eye-off' : '#ic-eye');
   }
@@ -799,9 +874,10 @@
     if (state.activeTab === 'eposta' && tab !== 'eposta') {
       releaseActiveMailLock();
     }
+    closeAllFloatingPopovers();
     state.activeTab = tab;
-    byId('chatRail')?.classList.remove('open');
-    document.querySelectorAll('.side-nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+    const activeSideTab = tab === 'kaynaklar' ? 'kutuphane' : tab;
+    document.querySelectorAll('.side-nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === activeSideTab));
     document.querySelectorAll('.view-panel').forEach((p) => p.classList.toggle('active', p.id === `view-${tab}`));
     setText('topbarHeading', TAB_TITLES[tab] || 'FSMVÜ Mevzuat Asistanı');
     const chatCtrl = byId('topbarChatControls');
@@ -812,8 +888,20 @@
     }
   }
 
+  function switchCalcTab(calcKey) {
+    state.activeCalcTab = calcKey;
+    document.querySelectorAll('#calcSelectorBar .calc-sel-card').forEach((b) => {
+      const isAct = b.dataset.calcTab === calcKey;
+      b.classList.toggle('active', isAct);
+      b.setAttribute('aria-selected', isAct ? 'true' : 'false');
+    });
+    document.querySelectorAll('.calc-studio-panel').forEach((p) => {
+      p.classList.toggle('active', p.id === `calcPanel-${calcKey}`);
+    });
+  }
+
   // =========================================================================
-  // Chat, Local Offline OCR, Student Context Chips, Clickable Evidence
+  // Chat, Local Offline OCR, Context Chips & Clickable Evidence
   // =========================================================================
   function renderStarterPrompts() {
     const grid = byId('starterPromptGrid');
@@ -832,6 +920,16 @@
     });
   }
 
+  function renderStudentContextChips() {
+    const wrap = byId('ctxActiveChips');
+    const btn = byId('ctxToggleBtn');
+    const ctx = getSelectedStudentContext();
+    const active = [ctx.level, ctx.entryYear, ctx.admissionChannel, ctx.scholarshipStatus].filter(Boolean);
+    if (btn) btn.classList.toggle('active', active.length > 0);
+    if (!wrap) return;
+    wrap.innerHTML = active.map((v) => `<span class="ctx-chip-tag">${escapeHtml(v)}</span>`).join('');
+  }
+
   function attachLocalOcrImage(file) {
     if (file.size > 15 * 1024 * 1024) {
       showToast('Görsel 15 MB sınırını aşıyor. Lütfen daha küçük bir ekran görüntüsü seçin.', true);
@@ -846,7 +944,7 @@
       const thumb = byId('attachedImgThumb');
       if (thumb) thumb.src = reader.result;
       if (bar) bar.style.display = 'flex';
-      showToast('Belge görseli eklendi — Gönderildiğinde bilgisayarda çevrimdışı okunup kişisel veriler gizlenecek.');
+      showToast('Belge görseli eklendi — Çevrimdışı okunup kişisel veriler gizlenecek.');
     };
     reader.readAsDataURL(file);
   }
@@ -874,6 +972,7 @@
     const img = state.pendingImageBase64;
     if (!q && !img) return;
 
+    closeAllFloatingPopovers();
     const welcome = byId('chatWelcome');
     if (welcome) welcome.style.display = 'none';
 
@@ -1091,7 +1190,7 @@
     textDiv.style.display = 'none';
     richDiv.style.display = 'block';
 
-    let bodyText = citation.fullText || citation.excerpt || '';
+    const bodyText = citation.fullText || citation.excerpt || '';
     const pdfBtnHtml = citation.fileType === 'PDF' && citation.relativePath
       ? `<button type="button" class="btn btn-teal btn-sm" id="evOpenPdfPageBtn">${svgIco('file', 'ico-xs')}<span>Orijinal PDF'i Sayfa ${citation.page || 1}'de Aç</span></button>`
       : '';
@@ -1123,7 +1222,6 @@
     byId('drawerOpenExternalBtn').style.display = state.drawerCurrentDocId && !citation.isAnnouncement ? 'inline-flex' : 'none';
     byId('docDrawerBackdrop').classList.add('open');
 
-    // D24: Fallback fetch when saved session citation only stored compact excerpt
     if (!citation.fullText && citation.docId && !citation.isAnnouncement) {
       try {
         const r = await invokeHost('readDocument', { docId: citation.docId });
@@ -1168,8 +1266,8 @@
     }
     byId('mailOAuthSignInBtn').style.display = connected ? 'none' : 'inline-flex';
     byId('mailRefreshBtn').style.display = connected ? 'inline-flex' : 'none';
-    byId('mailSyncDriveBtn').style.display = connected ? 'inline-flex' : 'none';
-    byId('mailOAuthSignOutBtn').style.display = connected ? 'inline-flex' : 'none';
+    byId('mailSyncDriveBtn').style.display = connected ? 'flex' : 'none';
+    byId('mailOAuthSignOutBtn').style.display = connected ? 'flex' : 'none';
   }
 
   async function handleOAuthSignIn() {
@@ -1244,7 +1342,6 @@
     }
   }
 
-  // D23: Lightweight 1-call /labels/INBOX badge refresh
   async function refreshUnreadBadgeSilently(deltaFallback) {
     try {
       const res = await invokeHost('getInboxUnreadCount');
@@ -1365,25 +1462,22 @@
     pane.appendChild(frag);
   }
 
-  // D2: Clean unresolved cid: & broken external img references before CSP sandbox rendering
   function sanitizeMailHtmlImages(rawHtml) {
     let html = String(rawHtml || '');
-    // Replace unresolved cid: image tags with clean Turkish inline notice pill
     html = html.replace(/<img\b[^>]*\bsrc\s*=\s*["']\s*cid:[^"']*["'][^>]*>/gi,
       '<span class="cid-fallback">Ek görsel yukarıdaki Ekli Dosyalar bölümünde listelendi</span>');
-    // Replace empty or remote http(s) images blocked by offline CSP with clean placeholder
     html = html.replace(/<img\b[^>]*\bsrc\s*=\s*["']\s*(?:https?:\/\/[^"']*|\s*)["'][^>]*>/gi,
       '<span class="cid-fallback">Dış görsel güvenlik nedeniyle gizlendi</span>');
     return html;
   }
 
   function wrapMailHtmlWithCsp(rawHtml) {
-    const bg = state.darkMode ? '#121A21' : '#FFFFFF';
-    const fg = state.darkMode ? '#EDF2F6' : '#0B1720';
+    const bg = state.darkMode ? '#15202A' : '#FFFFFF';
+    const fg = state.darkMode ? '#EDF3F7' : '#0B1B24';
     const linkCol = state.darkMode ? '#67D3EB' : '#0F4C5C';
-    const pillBg = state.darkMode ? 'rgba(255,255,255,0.06)' : '#F4F5F7';
-    const pillBorder = state.darkMode ? 'rgba(255,255,255,0.12)' : 'rgba(15,23,42,0.10)';
-    const pillFg = state.darkMode ? '#9EB1BE' : '#536471';
+    const pillBg = state.darkMode ? 'rgba(255,255,255,0.06)' : '#F5F8FA';
+    const pillBorder = state.darkMode ? 'rgba(255,255,255,0.12)' : '#CBD5E1';
+    const pillFg = state.darkMode ? '#8FA5B5' : '#5A6F7D';
     const safeBody = sanitizeMailHtmlImages(rawHtml);
 
     return `<!DOCTYPE html>
@@ -1412,7 +1506,6 @@
     state.selectedMailObj = m;
     renderMailList();
 
-    // Acquire zero-PII 10-staff collision lock directly via Google Sheets API (D9 conflict guard)
     if (m.threadIdHash && !m.isSystemNotification) {
       state.activeLockedThreadHash = m.threadIdHash;
       invokeHost('acquireMailLock', { threadIdHash: m.threadIdHash }).then((lr) => {
@@ -1447,7 +1540,7 @@
       <div class="mail-detail-head">
         <div>
           <h3 style="margin:0 0 4px;">${escapeHtml(m.subject)}</h3>
-          <div class="section-sub">
+          <div class="section-sub" style="margin:0;">
             <strong>Kimden:</strong> ${escapeHtml(m.fromName)} &lt;${escapeHtml(m.fromAddress)}&gt; · ${escapeHtml(m.dateDisplay)}
             ${m.safeReplyRecipient ? `<br/><strong>Güvenli Yanıt Alıcısı:</strong> <code>${escapeHtml(m.safeReplyRecipient)}</code>` : ''}
           </div>
@@ -1622,7 +1715,7 @@
   }
 
   // =========================================================================
-  // 4 Official Student Affairs Calculators (Strict Validation + Conditional UI)
+  // 4 Official Student Affairs Calculators (Focused Studio + Strict Validation)
   // =========================================================================
   function parseTrNumberStrict(val) {
     const clean = String(val ?? '').trim().replace(/\s+/g, '').replace(',', '.');
@@ -1762,15 +1855,16 @@
     if (!box || !res) return;
     const badgeCls = res.verdictBadge === 'Uygun' ? 'ok' : res.verdictBadge === 'Koşullu' ? 'warn' : res.verdictBadge === 'Uygun Değil' ? 'bad' : 'info';
     const kvHtml = (res.breakdown || []).map((kv) => `<li><span>${escapeHtml(kv.key)}</span><strong>${escapeHtml(kv.value)}</strong></li>`).join('');
-    box.style.display = 'block';
     box.innerHTML = `
-      <span class="calc-verdict ${badgeCls}">${escapeHtml(res.verdictBadge)}</span>
-      <div style="font-weight:700;margin-bottom:6px;">${escapeHtml(res.summaryTitle)}</div>
-      <div>${renderMarkdownWithClickableCitations(res.explanationMarkdown || '', [])}</div>
-      <ul class="calc-kv-list">${kvHtml}</ul>
-      <div style="margin-top:8px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-        <small style="color:var(--fsm-muted);">Dayanak: ${escapeHtml(res.legalBasis || '')}</small>
-        <button type="button" class="btn btn-outline btn-xs calc-copy-btn">${svgIco('copy', 'ico-xs')}<span>Sonucu Kopyala</span></button>
+      <div>
+        <span class="calc-verdict ${badgeCls}">${escapeHtml(res.verdictBadge)}</span>
+        <div style="font-family:var(--font-display);font-size:16px;font-weight:750;margin-bottom:8px;color:var(--ink);">${escapeHtml(res.summaryTitle)}</div>
+        <div style="font-size:13px;line-height:1.58;color:var(--ink-secondary);">${renderMarkdownWithClickableCitations(res.explanationMarkdown || '', [])}</div>
+        <ul class="calc-kv-list">${kvHtml}</ul>
+        <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--card-border);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <small style="color:var(--fsm-muted);font-weight:600;">Dayanak: ${escapeHtml(res.legalBasis || '')}</small>
+          <button type="button" class="btn btn-outline btn-xs calc-copy-btn">${svgIco('copy', 'ico-xs')}<span>Sonucu Kopyala</span></button>
+        </div>
       </div>
     `;
     box.querySelector('.calc-copy-btn')?.addEventListener('click', async () => {
@@ -1840,8 +1934,15 @@
   }
 
   // =========================================================================
-  // Announcements (Decoded Turkish Entities + Sandboxed Iframe), Library, Calendar
+  // Announcements (Semantic Top Strip, Max 3 Cols, Clickable Cards)
   // =========================================================================
+  function getBoardTone(board) {
+    if (board === 'Öğrenci İşleri') return 'red';
+    if (board === 'YÖK') return 'blue';
+    if (board === 'Resmî Gazete') return 'gold';
+    return 'petrol';
+  }
+
   async function handleManualSyncAnnouncements() {
     showToast('Yükseköğretim duyuruları taranıyor...');
     try {
@@ -1886,26 +1987,37 @@
       const summaryClean = decodeHtmlEntitiesDeep(a.summary || '');
       const card = document.createElement('article');
       card.className = 'ann-card';
+      card.dataset.board = a.sourceBoard || '';
       card.innerHTML = `
         <div class="ann-card-top">
-          <span class="cat-badge">${escapeHtml(a.sourceBoard)}</span>
+          <span class="cat-badge" data-tone="${getBoardTone(a.sourceBoard)}">${escapeHtml(a.sourceBoard)}</span>
           <span class="ann-date">${escapeHtml(a.dateDisplay)}</span>
         </div>
         <h4>${escapeHtml(titleClean)}</h4>
-        <p>${escapeHtml(truncateAtWord(summaryClean, 190))}</p>
-        <div class="btn-group-wrap">
-          <button type="button" class="btn btn-teal btn-sm ann-open">Duyuruyu Oku</button>
-          <button type="button" class="btn btn-outline btn-sm ann-ask">Asistana Sor</button>
-          ${a.url ? `<button type="button" class="btn btn-outline btn-icon-sm ann-ext" title="Resmî sayfada aç">${svgIco('external', 'ico-xs')}</button>` : ''}
+        <p>${escapeHtml(truncateAtWord(summaryClean, 170))}</p>
+        <div class="ann-card-foot">
+          <button type="button" class="btn btn-teal btn-sm ann-open">Oku</button>
+          <div class="btn-group-wrap">
+            <button type="button" class="link-btn ann-ask">Asistana Sor</button>
+            ${a.url ? `<button type="button" class="btn btn-outline btn-icon-xs ann-ext" title="Resmî sayfada aç">${svgIco('external', 'ico-xs')}</button>` : ''}
+          </div>
         </div>
       `;
-      card.querySelector('.ann-open')?.addEventListener('click', () => openAnnouncementDrawer(a));
-      card.querySelector('.ann-ask')?.addEventListener('click', () => {
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('button')) return;
+        openAnnouncementDrawer(a);
+      });
+      card.querySelector('.ann-open')?.addEventListener('click', (e) => { e.stopPropagation(); openAnnouncementDrawer(a); });
+      card.querySelector('.ann-ask')?.addEventListener('click', (e) => {
+        e.stopPropagation();
         switchTab('asistan');
         byId('chatInput').value = `"${titleClean}" duyurusu hakkında önemli noktaları özetler misin?`;
         sendChatQuestion();
       });
-      card.querySelector('.ann-ext')?.addEventListener('click', () => invokeHost('openUrl', { url: a.url }).catch(() => {}));
+      card.querySelector('.ann-ext')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        invokeHost('openUrl', { url: a.url }).catch(() => {});
+      });
       frag.appendChild(card);
     });
     grid.innerHTML = '';
@@ -1913,17 +2025,16 @@
   }
 
   function wrapAnnouncementHtmlSandboxed(item) {
-    const bg = state.darkMode ? '#121A21' : '#FFFFFF';
-    const fg = state.darkMode ? '#EDF2F6' : '#0B1720';
-    const border = state.darkMode ? 'rgba(255,255,255,0.12)' : 'rgba(15,23,42,0.10)';
-    const thBg = state.darkMode ? '#17232D' : '#F4F5F7';
+    const bg = state.darkMode ? '#15202A' : '#FFFFFF';
+    const fg = state.darkMode ? '#EDF3F7' : '#0B1B24';
+    const border = state.darkMode ? 'rgba(255,255,255,0.12)' : '#CBD5E1';
+    const thBg = state.darkMode ? '#111B24' : '#F5F8FA';
     const linkCol = state.darkMode ? '#67D3EB' : '#0F4C5C';
 
     const bodyHtml = item.htmlContent
       ? item.htmlContent
       : `<p>${escapeHtml(decodeHtmlEntitiesDeep(item.content || item.summary || '')).replace(/\n/g, '<br/>')}</p>`;
 
-    // D16: Support official attachmentPdfUrls (and fallback pdfLinks) filtered to http(s)
     const rawPdfUrls = Array.isArray(item.attachmentPdfUrls) && item.attachmentPdfUrls.length > 0
       ? item.attachmentPdfUrls
       : (Array.isArray(item.pdfLinks) ? item.pdfLinks : []);
@@ -1979,18 +2090,55 @@
     byId('docDrawerBackdrop').classList.add('open');
   }
 
+  // =========================================================================
+  // Mevzuat Kütüphanesi (5 Main Pills + Other Dropdown + Semantic Norm Colors)
+  // =========================================================================
+  function getDocNormKey(doc) {
+    const hay = `${doc.normLevel || ''} ${doc.category || ''}`;
+    if (/kanun|yök|üst mevzuat|resmî gazete/i.test(hay)) return 'kanun';
+    if (/yönetmelik/i.test(hay)) return 'yonetmelik';
+    if (/yönerge|usul|esas/i.test(hay)) return 'yonerge';
+    return 'other';
+  }
+
   function renderLibraryView() {
     const docs = state.bootstrap?.documents || [];
-    const cats = ['Tümü', ...Array.from(new Set(docs.map((d) => d.category)))];
     const pills = byId('libCategoryPills');
     if (pills) {
-      pills.innerHTML = cats.map((c) => `<button type="button" class="cat-pill ${state.libCategory === c ? 'active' : ''}" data-c="${escapeHtml(c)}">${escapeHtml(c)}</button>`).join('');
-      pills.querySelectorAll('.cat-pill').forEach((btn) => btn.addEventListener('click', () => { state.libCategory = btn.dataset.c; renderLibraryView(); }));
+      pills.innerHTML = LIB_MAIN_GROUPS.map((g) =>
+        `<button type="button" class="cat-pill ${state.libMainGroup === g.id ? 'active' : ''}" data-g="${escapeHtml(g.id)}">${escapeHtml(g.label)}</button>`
+      ).join('');
+      pills.querySelectorAll('.cat-pill').forEach((btn) => btn.addEventListener('click', () => {
+        state.libMainGroup = btn.dataset.g;
+        state.libExactCategory = '';
+        const otherSel = byId('libOtherCatSelect');
+        if (otherSel) otherSel.value = '';
+        renderLibraryView();
+      }));
+    }
+
+    // Remaining sub-categories go into the clean 'Diğer Kategoriler ▾' dropdown
+    const allCats = Array.from(new Set(docs.map((d) => d.category).filter(Boolean)));
+    const otherCats = allCats.filter((c) => !LIB_MAIN_GROUPS.slice(1).some((g) => g.match(c)));
+    const otherSel = byId('libOtherCatSelect');
+    if (otherSel) {
+      if (otherCats.length > 0) {
+        otherSel.style.display = 'inline-block';
+        otherSel.innerHTML = '<option value="">Diğer Kategoriler</option>' +
+          otherCats.map((c) => `<option value="${escapeHtml(c)}" ${state.libExactCategory === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('');
+      } else {
+        otherSel.style.display = 'none';
+      }
     }
 
     const q = normalizeTr((byId('libSearchInput')?.value || '').trim());
+    const activeGroupObj = LIB_MAIN_GROUPS.find((g) => g.id === state.libMainGroup);
     const filtered = docs.filter((d) => {
-      if (state.libCategory !== 'Tümü' && d.category !== state.libCategory) return false;
+      if (state.libExactCategory) {
+        if (d.category !== state.libExactCategory) return false;
+      } else if (activeGroupObj && !activeGroupObj.match(d.category || '')) {
+        return false;
+      }
       if (!q) return true;
       return normalizeTr(`${d.title} ${d.category} ${d.summary}`).includes(q);
     });
@@ -2007,23 +2155,30 @@
       const card = document.createElement('article');
       card.className = 'doc-card';
       const displayType = String(d.fileType || '').toUpperCase() === 'MD' ? 'METİN' : String(d.fileType || 'BELGE').toUpperCase();
+      const normKey = getDocNormKey(d);
       card.innerHTML = `
         <div class="doc-card-top">
-          <span class="cat-badge">${escapeHtml(d.normLevel || d.category)}</span>
+          <span class="norm-pill" data-norm="${normKey}">${escapeHtml(d.normLevel || d.category)}</span>
           <span class="type-pill">${escapeHtml(displayType)}</span>
         </div>
         <h4>${escapeHtml(d.title)}</h4>
-        <p>${escapeHtml(truncateAtWord(d.summary || '', 175))}</p>
+        <p>${escapeHtml(truncateAtWord(d.summary || '', 155))}</p>
         <div class="doc-card-meta">${d.pageCount || 1} sayfa · ${Math.max(1, Math.round((d.sizeBytes || 0) / 1024))} KB</div>
         <div class="doc-card-actions">
           <button type="button" class="btn btn-teal btn-sm doc-open-btn">Belgeyi Aç</button>
-          <button type="button" class="btn btn-outline btn-icon-sm doc-ext-btn" title="Dış programda aç">${svgIco('folder', 'ico-xs')}</button>
-          ${d.sourceUrl ? `<button type="button" class="btn btn-outline btn-icon-sm doc-url-btn" title="Resmî link">${svgIco('external', 'ico-xs')}</button>` : ''}
+          <div class="btn-group-wrap">
+            <button type="button" class="btn btn-outline btn-icon-xs doc-ext-btn" title="Dış programda aç">${svgIco('folder', 'ico-xs')}</button>
+            ${d.sourceUrl ? `<button type="button" class="btn btn-outline btn-icon-xs doc-url-btn" title="Resmî link">${svgIco('external', 'ico-xs')}</button>` : ''}
+          </div>
         </div>
       `;
-      card.querySelector('.doc-open-btn')?.addEventListener('click', () => openLibraryDoc(d.id));
-      card.querySelector('.doc-ext-btn')?.addEventListener('click', () => invokeHost('openDocumentExternal', { docId: d.id }).catch((err) => showToast(err.message, true)));
-      card.querySelector('.doc-url-btn')?.addEventListener('click', () => invokeHost('openUrl', { url: d.sourceUrl }).catch(() => {}));
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('button')) return;
+        openLibraryDoc(d.id);
+      });
+      card.querySelector('.doc-open-btn')?.addEventListener('click', (e) => { e.stopPropagation(); openLibraryDoc(d.id); });
+      card.querySelector('.doc-ext-btn')?.addEventListener('click', (e) => { e.stopPropagation(); invokeHost('openDocumentExternal', { docId: d.id }).catch((err) => showToast(err.message, true)); });
+      card.querySelector('.doc-url-btn')?.addEventListener('click', (e) => { e.stopPropagation(); invokeHost('openUrl', { url: d.sourceUrl }).catch(() => {}); });
       frag.appendChild(card);
     });
     grid.innerHTML = '';
@@ -2038,8 +2193,8 @@
     try {
       const hits = await invokeHost('search', { query: q });
       if (!hits || hits.length === 0) { banner.style.display = 'none'; return; }
-      banner.style.display = 'block';
-      banner.innerHTML = `<strong>${svgIco('search', 'ico-xs')} "${escapeHtml(q)}" için ${hits.length} canlı mevzuat/duyuru/takvim eşleşmesi:</strong> ` +
+      banner.style.display = 'flex';
+      banner.innerHTML = `<strong>${svgIco('search', 'ico-xs')} "${escapeHtml(q)}" için ${hits.length} canlı eşleşme:</strong> ` +
         hits.slice(0, 5).map((h) => `<button type="button" class="inline-cite-btn" data-docid="${escapeHtml(h.docId)}" data-kind="${escapeHtml(h.kind)}">${escapeHtml(decodeHtmlEntitiesDeep(h.title))}</button>`).join(' ');
       banner.querySelectorAll('.inline-cite-btn').forEach((b) => b.addEventListener('click', () => {
         if (b.dataset.kind === 'calendar') {
@@ -2102,6 +2257,9 @@
     if (annFrame) annFrame.srcdoc = '';
   }
 
+  // =========================================================================
+  // 2026–2027 Akademik Takvim (Single Strip + Petrol Table Header + Zebra)
+  // =========================================================================
   function renderCalendarView() {
     const cal = state.bootstrap?.calendar;
     if (!cal) return;
@@ -2114,10 +2272,11 @@
     setText('calMetaLine', `Senato Kararı: ${cal.senate_decision || '30/07/2026-243/01'} · ${allSorted.length} resmî kayıt`);
 
     const periods = ['Tümü', ...Array.from(new Set(allSorted.map((e) => e.period)))];
-    const pills = byId('calPeriodPills');
-    if (pills) {
-      pills.innerHTML = periods.map((p) => `<button type="button" class="cat-pill ${state.calPeriod === p ? 'active' : ''}" data-p="${escapeHtml(p)}">${escapeHtml(p)}</button>`).join('');
-      pills.querySelectorAll('.cat-pill').forEach((btn) => btn.addEventListener('click', () => { state.calPeriod = btn.dataset.p; renderCalendarView(); }));
+    const pSel = byId('calPeriodSelect');
+    if (pSel) {
+      pSel.innerHTML = periods.map((p) =>
+        `<option value="${escapeHtml(p)}" ${state.calPeriod === p ? 'selected' : ''}>${p === 'Tümü' ? 'Dönem: Tümü' : escapeHtml(p)}</option>`
+      ).join('');
     }
 
     const showPast = byId('calShowPastToggle')?.checked === true;
@@ -2140,7 +2299,6 @@
         if (onlyGradOrPrep) return false;
       }
 
-      // D17: Turkish-normalized ÖİDB internal operation detection
       const isOidbInternal = /ust yazi|oidb|imzali sinav|teslim|komisyon|notlarin ilan|danisman.*onay/.test(titleNorm);
       if (audF === 'oidb' && !isOidbInternal) return false;
       if (audF === 'ogrenci' && isOidbInternal) return false;
@@ -2167,7 +2325,7 @@
       else if (e.start_date <= today) statusHtml = '<span class="st-pill active">Devam Ediyor</span>';
       else {
         const days = diffDaysLocal(e.start_date, today);
-        statusHtml = `<span class="st-pill soon">${days} gün kaldı</span>`;
+        statusHtml = `<span class="st-pill ${days < 15 ? 'soon-hot' : 'soon'}">${days} gün kaldı</span>`;
       }
       tr.innerHTML = `<td><strong>${escapeHtml(e.display_date)}</strong></td><td>${escapeHtml(e.title)}</td><td>${escapeHtml(e.period)}</td><td>${statusHtml}</td><td><button type="button" class="btn btn-outline btn-xs ics-one">Takvime Ekle</button></td>`;
       tr.querySelector('.ics-one')?.addEventListener('click', async () => {
@@ -2271,7 +2429,6 @@
   function bindDropZone() {
     const dz = byId('fileDropZone');
     if (!dz) return;
-    // D22: Click & keyboard accessibility trigger file dialog
     dz.addEventListener('click', () => byId('srcImportFilesBtn')?.click());
     dz.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
@@ -2368,7 +2525,8 @@
   // =========================================================================
   function populateSettingsForm(s, force = false) {
     if (force || !state.settingsDirty) {
-      if (byId('setPerfMode')) byId('setPerfMode').value = s.perfMode || state.perfMode || 'auto';
+      const normPerf = s.perfMode === 'full' ? 'standard' : (s.perfMode || state.perfMode || 'standard');
+      if (byId('setPerfMode')) byId('setPerfMode').value = normPerf;
       if (byId('setAiProvider')) byId('setAiProvider').value = s.aiProvider || 'gemini';
       if (byId('setGeminiPreset')) byId('setGeminiPreset').value = s.geminiModel || 'gemini-3.5-flash-lite';
       if (byId('setFallbackGeminiPreset')) byId('setFallbackGeminiPreset').value = s.fallbackGeminiModel || 'gemini-4-hydrogen';
@@ -2485,7 +2643,6 @@
     try {
       const r = await invokeHost('saveSignatures', { staffSignature: collectSignatureProfileFromForm() });
       state.sigDirty = false;
-      // D22: Pass forceFormSync=false so unsaved General Settings edits are preserved
       if (r.bootstrap) applyBootstrap(r.bootstrap, false);
       showToast('Kurumsal e-posta imzanız kaydedildi.');
     } catch (err) {
@@ -2495,7 +2652,7 @@
 
   async function handleSaveSettings() {
     try {
-      const perfMode = byId('setPerfMode')?.value || state.perfMode || 'auto';
+      const perfMode = byId('setPerfMode')?.value || state.perfMode || 'standard';
       const payload = {
         perfMode,
         sidebarCollapsed: state.sidebarCollapsed,
@@ -2573,9 +2730,7 @@
     if (btn) btn.disabled = true;
     try {
       const r = await invokeHost('installUpdate', {});
-      if (!r.ok) {
-        showToast(r.message || 'Güncelleme başlatılamadı.', true);
-      }
+      if (!r.ok) showToast(r.message || 'Güncelleme başlatılamadı.', true);
     } catch (err) {
       showToast('Güncelleme hatası: ' + err.message, true);
     } finally {
@@ -2602,8 +2757,10 @@
     const track = byId('quotaBarTrack');
     const fill = byId('quotaBarFill');
     const link = byId('quotaRealLinkBtn');
-    if (dot) { dot.classList.remove('warn', 'full'); }
+    if (dot) dot.classList.remove('warn', 'full');
+
     if (!activeCloud || !q) {
+      setText('quotaCompactText', 'Çevrimdışı');
       setText('quotaText', 'Çevrimdışı Mevzuat Arama ve Anlık Hazır Cevaplar Aktif');
       if (track) track.style.display = 'none';
       if (link) link.style.display = 'none';
@@ -2611,20 +2768,21 @@
     }
     const lastTok = (q.lastPromptTokens || 0) + (q.lastOutputTokens || 0);
     const pct = Math.min(100, Math.round((q.usedToday / Math.max(1, q.dailyLimit)) * 100));
+    setText('quotaCompactText', `${q.usedToday}/${q.dailyLimit}`);
     setText('quotaText', `Bugün: ${q.usedToday}/${q.dailyLimit} mesaj · 1dk: ${q.usedLastMinute}/${q.rpmLimit} · Son yanıt: ${lastTok.toLocaleString('tr-TR')} birim · Yenilenme: ${q.resetCountdownText}`);
     if (dot) {
       if (q.isExhausted || pct >= 95) dot.classList.add('full');
       else if (pct >= 75) dot.classList.add('warn');
     }
     if (track && fill) {
-      track.style.display = 'inline-block';
+      track.style.display = 'block';
       fill.style.width = `${pct}%`;
     }
     if (link) link.style.display = prov === 'gemini' ? 'inline-flex' : 'none';
   }
 
   // =========================================================================
-  // KVKK-Safe Local Chat History Sessions (Zero Raw PII + Compact Citations)
+  // KVKK-Safe Local Chat History Sessions
   // =========================================================================
   function loadLocalSessions() {
     state.sessions = safeJsonParse(localStorage.getItem(STORAGE_SESSIONS_KEY)) || [];
@@ -2636,7 +2794,6 @@
       state.sessions.unshift({ id: state.activeSessionId, title: safeQuery.slice(0, 48), turns: [] });
       state.sessions = state.sessions.slice(0, 12);
     }
-    // D5: Persist ONLY pre-unmask MaskedAnswerMarkdown (zero unmasked PII ever touches localStorage)
     const safeAnswer = (resp.maskedItemCount > 0 && resp.maskedAnswerMarkdown)
       ? resp.maskedAnswerMarkdown
       : stripPotentialPiiForStorage(resp.maskedAnswerMarkdown || resp.answerMarkdown || '');
@@ -2738,7 +2895,6 @@
   function safeJsonParse(s) { try { return JSON.parse(s); } catch { return null; } }
   function decodeURIComponentSafe(s) { try { return decodeURIComponent(s); } catch { return s; } }
 
-  // D1: Multi-pass HTML entity decoder so &ouml;/&uuml;/&ccedil;/&rsquo;/&nbsp;/&#...; never appear raw
   let _entityDecoderEl = null;
   function decodeHtmlEntitiesDeep(str) {
     let cur = String(str ?? '');
@@ -2794,7 +2950,6 @@
     return String(md ?? '').replace(/[#*>`]/g, '').replace(/\n{3,}/g, '\n\n').trim();
   }
 
-  // D24: Single-pass highlight regex so <mark> tags never collide across multiple query terms
   function highlightQueryTerms(escapedText, query) {
     const terms = Array.from(new Set(
       (query || '').split(/\s+/).map((t) => t.trim()).filter((t) => t.length >= 3)
