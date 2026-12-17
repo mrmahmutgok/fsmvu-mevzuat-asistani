@@ -263,7 +263,7 @@ public sealed class StaffSignatureProfile
     public string FullName { get; set; } = "";
     public string Title { get; set; } = "Öğrenci İşleri Büro Görevlisi";
     public string Department { get; set; } = "Öğrenci İşleri Direktörlüğü";
-    public string Campus { get; set; } = "Haliç Yerleşkesi";
+    public string Campus { get; set; } = "Topkapı Yerleşkesi";
     public string Phone { get; set; } = "0212 521 81 00";
     public string Extension { get; set; } = "";
     public string Email { get; set; } = "";
@@ -278,6 +278,7 @@ public sealed class AppSettings
     public string AiProvider { get; set; } = "gemini";
     public string GeminiModel { get; set; } = "gemini-3.5-flash-lite";
     public string FallbackGeminiModel { get; set; } = "gemini-4-hydrogen";
+    public bool ModelExplicitlyChosen { get; set; } = false;
     public string GroqModel { get; set; } = "openai/gpt-oss-120b";
     public string OpenRouterModel { get; set; } = "google/gemma-3-27b-it:free";
     public string EncryptedApiKey { get; set; } = "";
@@ -291,9 +292,8 @@ public sealed class AppSettings
     public string OAuthUserEmail { get; set; } = "";
     public string OAuthUserName { get; set; } = "";
     public string SharedDriveLastSyncAt { get; set; } = "";
+    public string AppsScriptWebAppUrl { get; set; } = "";
 
-    // Shared corporate NotebookLM link (read-only backup verification)
-    public string NotebookUrl { get; set; } = "https://notebooklm.google.com/";
     public StaffSignatureProfile StaffSignature { get; set; } = new();
     public bool HideSystemMailAlerts { get; set; } = true;
 
@@ -303,8 +303,11 @@ public sealed class AppSettings
     public string GithubRepo { get; set; } = BuildConfig.LockedGithubRepo;
 
     // UI & Desktop behavior
+    public string ThemeMode { get; set; } = "system"; // "system" | "light" | "dark"
+    public bool ThemeExplicitlyChosen { get; set; } = false;
     public bool DarkMode { get; set; } = false;
-    public string PerfMode { get; set; } = "standard"; // "standard" | "auto" | "lite"
+    public string PerfMode { get; set; } = "standard"; // "standard" | "lite"
+    public bool PerfModeExplicitlyChosen { get; set; } = false;
     public bool SidebarCollapsed { get; set; } = false;
     public bool MinimizeToTrayOnClose { get; set; } = true;
     public bool TrayBalloonShown { get; set; } = false;
@@ -315,6 +318,7 @@ public sealed class SettingsViewDto
     public string AiProvider { get; set; } = "gemini";
     public string GeminiModel { get; set; } = "gemini-3.5-flash-lite";
     public string FallbackGeminiModel { get; set; } = "gemini-4-hydrogen";
+    public bool ModelExplicitlyChosen { get; set; } = false;
     public string GroqModel { get; set; } = "openai/gpt-oss-120b";
     public string OpenRouterModel { get; set; } = "google/gemma-3-27b-it:free";
     public bool HasApiKey { get; set; }
@@ -326,7 +330,8 @@ public sealed class SettingsViewDto
     public string OAuthUserName { get; set; } = "";
     public bool HasOAuthClientConfig { get; set; }
     public string SharedDriveLastSyncAt { get; set; } = "";
-    public string NotebookUrl { get; set; } = "";
+    public string ThemeMode { get; set; } = "system";
+    public bool SystemPrefersDark { get; set; }
     public bool DarkMode { get; set; }
     public string PerfMode { get; set; } = "standard";
     public bool SidebarCollapsed { get; set; }
@@ -486,6 +491,11 @@ public sealed class EmailMessageDto
     public string ReplyToAddress { get; set; } = "";
     public string OriginalSenderAddress { get; set; } = "";
     public string SafeReplyRecipient { get; set; } = "";
+    public string ForwardedSenderName { get; set; } = "";
+    public string ForwardedPreview { get; set; } = "";
+    public string SenderRole { get; set; } = "external"; // "student" | "staff" | "external"
+    public bool IsInternalStaff { get; set; }
+    public bool IsStudentSender { get; set; }
     public bool IsGroupForwarded { get; set; }
     public string GroupWarning { get; set; } = "";
     public bool IsSystemNotification { get; set; }
@@ -523,7 +533,6 @@ public sealed class GmailDraftCreatedDto
     public bool Success { get; set; }
     public string DraftId { get; set; } = "";
     public string ThreadId { get; set; } = "";
-    public string WebmailUrl { get; set; } = "";
     public string Recipient { get; set; } = "";
     public string Subject { get; set; } = "";
     public string Message { get; set; } = "";
@@ -538,6 +547,18 @@ public sealed class StaffThreadLockDto
     public string StaffEmail { get; set; } = "";
     public string UpdatedAt { get; set; } = "";
     public string ExpiresAt { get; set; } = "";
+}
+
+public sealed class ThreadLockResultDto
+{
+    public bool Ok { get; set; }
+    public bool Conflict { get; set; }
+    public bool PermissionError { get; set; }
+    public bool UsedAppsScriptFallback { get; set; }
+    public string Status { get; set; } = ""; // "SELF_LOCKED" | "OTHER_LOCKED" | "DRAFTED" | "RELEASED" | "AUTH_WARNING"
+    public string LockedByName { get; set; } = "";
+    public string LockedByEmail { get; set; } = "";
+    public string Message { get; set; } = "";
 }
 
 public sealed class SharedDriveSyncResultDto

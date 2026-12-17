@@ -52,6 +52,7 @@ KESİN KURALLAR:
    - Metindeki [AD_SOYAD_1], [TC_KIMLIK_1], [OGRENCI_NO_1], [TELEFON_1], [EPOSTA_1], [SAGLIK_VERISI_1] gibi maskeli etiketleri aynen koru; gerçek kişisel veri isteme.
 4. DİL VE KISALIK:
    - Sade, net, kurumsal ve tekrar içermeyen Türkçe yaz. Madde işaretleriyle okunaklı özetle.
+   - Birimin tek resmî adı "Öğrenci İşleri Direktörlüğü"dür; yanıtlarında ve üst yazılarda eski unvanları veya yapay kısaltmaları kesinlikle kullanma.
 """;
 
     private readonly KnowledgeBaseService _kb;
@@ -64,9 +65,21 @@ KESİN KURALLAR:
     private readonly ConcurrentDictionary<string, ChatResponseDto> _sessionCache = new(StringComparer.Ordinal);
     private readonly ConcurrentQueue<string> _sessionCacheOrder = new();
 
-    // Per-model rolling 60s TokenBucket rate-limiter
+    // Per-model rolling 60s TokenBucket rate-limiter + shared key round-robin for 10-staff concurrency
     private readonly SemaphoreSlim _rpmLock = new(1, 1);
     private readonly Dictionary<string, Queue<DateTime>> _recentCloudCallsByModel = new(StringComparer.OrdinalIgnoreCase);
+    private int _sharedKeyRoundRobin = -1;
+
+    /// <summary>
+    /// Exponential jittered backoff for 10-staff shared quota 429 contention: ~1.5s -> ~3s -> ~6s.
+    /// </summary>
+    public static int ComputeJitteredBackoffMs(int attemptIndex)
+    {
+        int[] baseMs = { 1500, 3000, 6000 };
+        int b = baseMs[Math.Clamp(attemptIndex, 0, baseMs.Length - 1)];
+        double factor = 0.88 + (Random.Shared.NextDouble() * 0.24); // [0.88, 1.12]
+        return (int)Math.Round(b * factor);
+    }
 
     public AiChatService(
         KnowledgeBaseService kb,
@@ -88,16 +101,19 @@ KESİN KURALLAR:
         string? imageBase64 = null,
         string? imageMimeType = null,
         StudentContextDto? studentContext = null,
+        string? attachedDocText = null,
+        string? attachedDocName = null,
         CancellationToken ct = default)
     {
         var trimmed = (question ?? "").Trim();
         bool hasImage = !string.IsNullOrWhiteSpace(imageBase64);
+        bool hasDoc = !string.IsNullOrWhiteSpace(attachedDocText);
 
-        if (string.IsNullOrWhiteSpace(trimmed) && !hasImage)
+        if (string.IsNullOrWhiteSpace(trimmed) && !hasImage && !hasDoc)
         {
             return new ChatResponseDto
             {
-                AnswerMarkdown = "Lütfen mevzuat, güncel duyuru, prosedür veya 2026–2027 akademik takvim hakkında bir soru yazın ya da yerel OCR ile analiz edilecek bir ekran görüntüsü yapıştırın.",
+                AnswerMarkdown = "Lütfen mevzuat, güncel duyuru, prosedür veya 2026–2027 akademik takvim hakkında bir soru yazın ya da analiz edilecek bir belge/ekran görüntüsü ekleyin.",
                 ModeUsed = "local",
                 ModeLabel = "Dahili Motor",
                 IsSmallTalk = true,
@@ -107,7 +123,7 @@ KESİN KURALLAR:
 
         // 1) ZERO-TOKEN SMALL TALK SHORT-CIRCUIT (never hits cloud API, 0 tokens!)
         var normInitial = KnowledgeBaseService.NormalizeTr(trimmed);
-        if (!hasImage && IsCasualSmallTalk(normInitial))
+        if (!hasImage && !hasDoc && IsCasualSmallTalk(normInitial))
         {
             return BuildLocalSmallTalkResponse(normInitial);
         }
@@ -136,23 +152,31 @@ KESİN KURALLAR:
         }
 
         var rawEffective = string.IsNullOrWhiteSpace(trimmed)
-            ? "Aşağıda çevrimdışı belge okuma ile metne dönüştürülüp kişisel verileri gizlenen dilekçe/e-posta içeriğini analiz et ve FSMVÜ/YÖK mevzuatına göre nasıl yanıt verilmesi gerektiğini açıkla."
+            ? (hasDoc
+                ? $"Aşağıda yerelde metne dönüştürülüp kişisel verileri gizlenen '{attachedDocName ?? "ekli belge"}' içeriğini analiz et ve FSMVÜ/YÖK mevzuatına göre nasıl işlem yapılacağını açıkla."
+                : "Aşağıda çevrimdışı belge okuma ile metne dönüştürülüp kişisel verileri gizlenen dilekçe/e-posta içeriğini analiz et ve FSMVÜ/YÖK mevzuatına göre nasıl yanıt verilmesi gerektiğini açıkla.")
             : trimmed;
 
-        // 3) UNIFIED INVISIBLE PRE-LLM ISOLATED KVKK MASKING MIDDLEWARE (zero token collision between OCR & query!)
+        // 3) UNIFIED INVISIBLE PRE-LLM ISOLATED KVKK MASKING MIDDLEWARE (zero token collision between OCR/doc & query!)
         var batchInput = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["query"] = rawEffective
         };
         if (!string.IsNullOrWhiteSpace(ocrRawText))
             batchInput["ocr"] = ocrRawText;
+        if (hasDoc)
+            batchInput["doc"] = attachedDocText!;
 
         var (maskedBatch, combinedRequestVault, totalMaskedItems) = _kvkk.MaskBatchIsolated(batchInput, null);
         var maskedQuery = maskedBatch["query"];
         var ocrMaskedSnippet = maskedBatch.TryGetValue("ocr", out var mOcr) ? mOcr : "";
-        var combinedMaskedForCloud = string.IsNullOrWhiteSpace(ocrMaskedSnippet)
-            ? maskedQuery
-            : $"{maskedQuery}\n\n[ÇEVRİMDIŞI OKUNAN VE KVKK MASKELENEN GÖRSEL METNİ]\n{ocrMaskedSnippet}";
+        var docMaskedSnippet = maskedBatch.TryGetValue("doc", out var mDoc) ? mDoc : "";
+        var sbCloud = new StringBuilder(maskedQuery);
+        if (!string.IsNullOrWhiteSpace(ocrMaskedSnippet))
+            sbCloud.Append("\n\n[ÇEVRİMDIŞI OKUNAN VE KVKK MASKELENEN GÖRSEL METNİ]\n").Append(ocrMaskedSnippet);
+        if (!string.IsNullOrWhiteSpace(docMaskedSnippet))
+            sbCloud.Append($"\n\n[YERELDE OKUNAN VE KVKK MASKELENEN BELGE ({attachedDocName ?? "Belge"})]\n").Append(docMaskedSnippet);
+        var combinedMaskedForCloud = sbCloud.ToString();
 
         // Build Student Context Chips header if staff selected any context
         string ctxSummary = BuildStudentContextHeader(studentContext);
@@ -162,7 +186,7 @@ KESİN KURALLAR:
                                  (!Regex.IsMatch(normInitial, @"\b(bunun|buna|bunu|onu|ona|onun|yukaridaki|onceki|peki|ayrica|devam|baska)\b") && trimmed.Length >= 18);
 
         // 4) ZERO-TOKEN GOLDEN FAQ CACHE (strictly respects StudentContext level & excludeKeywords)
-        if (!hasImage && totalMaskedItems == 0 && isStandaloneQuery)
+        if (!hasImage && !hasDoc && totalMaskedItems == 0 && isStandaloneQuery)
         {
             var golden = _kb.MatchVerifiedFaq(trimmed, studentContext);
             if (golden != null)
@@ -521,7 +545,7 @@ KESİN KURALLAR:
             {
                 string instruction = isEnglish
                     ? "Translate and adapt the following FSMVÜ Student Affairs legislative answer into a polite, clear, official English email response for an international student. Keep all dates, article numbers, percentages, and regulation names strictly faithful to the Turkish source. Preserve any masked tokens like [AD_SOYAD_1]. Do NOT add an email signature block at the end."
-                    : "Aşağıdaki FSMVÜ Öğrenci İşleri mevzuat açıklamasını Resmî Yazışmalarda Uygulanacak Usul ve Esaslar Hakkında Yönetmelik'e uygun, EBYS üst yazı / öğrenci dilekçe cevabı formatına dönüştür (İlgi, Konu, gereğini arz/rica ederim / bilgilerinize sunulur üslubu, açık madde dayanağı). Yeni hüküm uydurma. Maskeli alanları ([AD_SOYAD_1] vb.) koru.";
+                    : "Aşağıdaki FSMVÜ Öğrenci İşleri Direktörlüğü mevzuat açıklamasını Resmî Yazışmalarda Uygulanacak Usul ve Esaslar Hakkında Yönetmelik'e uygun, EBYS üst yazı / öğrenci dilekçe cevabı formatına dönüştür (Başlıkta T.C. FATİH SULTAN MEHMET VAKIF ÜNİVERSİTESİ / ÖĞRENCİ İŞLERİ DİREKTÖRLÜĞÜNE veya birim yazısıysa Öğrenci İşleri Direktörlüğü resmî adını kullan; İlgi, Konu, gereğini arz/rica ederim / bilgilerinize sunulur üslubu, açık madde dayanağı). Yeni hüküm uydurma; eski unvan veya yapay kısaltma kullanma. Maskeli alanları ([AD_SOYAD_1] vb.) koru.";
 
                 var (reply, pTok, oTok, usedModel) = await CallCloudWithRouterAsync(
                     provider, apiKey, cfg, $"{instruction}\n\nKAYNAK METİN:\n{masked.MaskedText}", "", null, ct);
@@ -540,11 +564,14 @@ KESİN KURALLAR:
         // Offline fallback template
         var plain = Regex.Replace(sourceMarkdown ?? "", @"[#*>`]", "").Trim();
         var fallback = isEnglish
-            ? $"Dear Student,\n\nRegarding your inquiry, please find the official Fatih Sultan Mehmet Vakıf University (FSMVÜ) Student Affairs Directorate regulation summary below (çevrimdışı özet — doğal İngilizce çeviri için yapay zekâ bağlantısı gereklidir):\n\n{plain}\n\nKind regards,"
-            : $"T.C.\nFATİH SULTAN MEHMET VAKIF ÜNİVERSİTESİ REKTÖRLÜĞÜ\nÖğrenci İşleri Direktörlüğü\n\nKonu: Mevzuat Bilgilendirmesi / Dilekçe Yanıtı\nİlgi: Başvurunuz.\n\nİlgi başvurunuz ilgili mevzuat hükümleri çerçevesinde incelenmiş olup aşağıda belirtilen hususlar tespit edilmiştir:\n\n{plain}\n\nBilgilerinizi ve gereğini rica ederim.";
+            ? $"Dear Student,\n\nRegarding your inquiry, please find the official Fatih Sultan Mehmet Vakıf University (FSMVÜ) Student Affairs Directorate regulation summary below:\n\n{plain}\n\nKind regards,"
+            : BuildOfflineEbysTemplate(plain);
 
         return (true, title, fallback, "Dahili Formatlayıcı");
     }
+
+    public static string BuildOfflineEbysTemplate(string plain) =>
+        $"T.C.\nFATİH SULTAN MEHMET VAKIF ÜNİVERSİTESİ\nÖĞRENCİ İŞLERİ DİREKTÖRLÜĞÜNE\n(Öğrenci İşleri Direktörlüğü)\n\nKonu: Mevzuat Bilgilendirmesi / Dilekçe Yanıtı\nİlgi: Başvurunuz.\n\nİlgi başvurunuz ilgili mevzuat hükümleri çerçevesinde incelenmiş olup aşağıda belirtilen hususlar tespit edilmiştir:\n\n{plain}\n\nBilgilerinizi ve gereğini rica ederim.";
 
     public async Task<(bool Ok, string Message)> TestConnectionAsync(
         string provider, string? rawApiKey, string model, CancellationToken ct = default)
@@ -657,39 +684,70 @@ KESİN KURALLAR:
                 "gemini-3.6-flash"
             }.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
-            var apiKeys = _settings.GetDecryptedApiKeys();
-            if (apiKeys.Count == 0 && !string.IsNullOrWhiteSpace(apiKey))
-                apiKeys.Add(apiKey);
+            var rawKeys = _settings.GetDecryptedApiKeys();
+            if (rawKeys.Count == 0 && !string.IsNullOrWhiteSpace(apiKey))
+                rawKeys.Add(apiKey);
+
+            // Personal key always goes first; rotate shared pool keys round-robin across 10 staff to spread RPM load
+            var apiKeys = new List<string>(rawKeys.Count);
+            if (rawKeys.Count > 1)
+            {
+                bool hasPersonal = _settings.HasPersonalApiKey();
+                int sharedStart = hasPersonal ? 1 : 0;
+                if (hasPersonal) apiKeys.Add(rawKeys[0]);
+                int sharedCount = rawKeys.Count - sharedStart;
+                if (sharedCount > 0)
+                {
+                    int offset = Math.Abs(Interlocked.Increment(ref _sharedKeyRoundRobin)) % sharedCount;
+                    for (int i = 0; i < sharedCount; i++)
+                        apiKeys.Add(rawKeys[sharedStart + ((offset + i) % sharedCount)]);
+                }
+            }
+            else
+            {
+                apiKeys.AddRange(rawKeys);
+            }
 
             Exception? lastEx = null;
-            foreach (var key in apiKeys)
+            int retryBackoffStep = 0;
+            const int maxBackoffRetries = 3;
+
+            for (int round = 0; round <= maxBackoffRetries; round++)
             {
-                bool keyRejected = false;
+                bool sawRetryable = false;
                 foreach (var model in models)
                 {
-                    ct.ThrowIfCancellationRequested();
-                    try
+                    foreach (var key in apiKeys)
                     {
-                        var (t, p, o) = await CallGeminiTextOnlyAsync(key, model, query, contextBlock, history, ct);
-                        return (t, p, o, model);
-                    }
-                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                    {
-                        throw;
-                    }
-                    catch (Exception ex) when (IsAuthKeyError(ex))
-                    {
-                        lastEx = ex;
-                        keyRejected = true;
-                        break; // Bad personal/shared key -> immediately skip to next key in pool!
-                    }
-                    catch (Exception ex) when (IsRetryableCloudError(ex, ct))
-                    {
-                        lastEx = ex;
-                        await Task.Delay(700, ct);
+                        ct.ThrowIfCancellationRequested();
+                        try
+                        {
+                            var (t, p, o) = await CallGeminiTextOnlyAsync(key, model, query, contextBlock, history, ct);
+                            return (t, p, o, model);
+                        }
+                        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                        {
+                            throw;
+                        }
+                        catch (Exception ex) when (IsAuthKeyError(ex))
+                        {
+                            lastEx = ex;
+                            continue; // Bad key -> try next key in pool immediately
+                        }
+                        catch (Exception ex) when (IsRetryableCloudError(ex, ct))
+                        {
+                            lastEx = ex;
+                            sawRetryable = true;
+                            // Try remaining keys / fallback_model immediately before sleeping
+                        }
                     }
                 }
-                if (keyRejected) continue;
+
+                if (!sawRetryable || round >= maxBackoffRetries)
+                    break;
+
+                int delayMs = ComputeJitteredBackoffMs(retryBackoffStep++);
+                await Task.Delay(delayMs, ct);
             }
             if (lastEx != null) throw lastEx;
         }

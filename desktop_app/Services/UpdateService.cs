@@ -17,6 +17,8 @@ namespace FsmvuMevzuatAsistani.Services;
 public sealed class UpdateService
 {
     private const long MaxInstallerBytes = 300L * 1024 * 1024;
+    public const string SilentAutoUpdateInstallerArgs =
+        "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /AUTOUPDATE /RELAUNCH=1";
 
     private static readonly HttpClient Http = new(new SocketsHttpHandler
     {
@@ -115,6 +117,21 @@ public sealed class UpdateService
         return s;
     }
 
+    /// <summary>
+    /// Campus NAT-IP friendly manifest endpoints: direct rate-limit-free GitHub Release asset URLs first
+    /// (zero 60 req/hr anonymous API cap), with api.github.com used strictly as a last-resort fallback.
+    /// </summary>
+    public static string[] BuildManifestCandidateUrls(string repo, string currentVer, long utcTicks)
+    {
+        var ver = CleanVersion(currentVer);
+        return new[]
+        {
+            $"https://github.com/{repo}/releases/download/v{ver}/latest.json?t={utcTicks}",
+            $"https://github.com/{repo}/releases/latest/download/latest.json?t={utcTicks}",
+            $"https://github.com/{repo}/releases/download/v{ver}/update.json?t={utcTicks}"
+        };
+    }
+
     public async Task<UpdateCheckResultDto> CheckForUpdateAsync(CancellationToken ct = default)
     {
         var currentVer = GetCurrentVersion();
@@ -134,13 +151,8 @@ public sealed class UpdateService
         try
         {
             UpdateManifestDto? manifest = null;
-            var cacheBust = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            var manifestUrls = new[]
-            {
-                $"https://github.com/{repo}/releases/latest/download/latest.json?t={cacheBust}",
-                $"https://github.com/{repo}/releases/download/v{currentVer}/latest.json?t={cacheBust}",
-                $"https://github.com/{repo}/releases/latest/download/update.json?t={cacheBust}"
-            };
+            var utcTicks = DateTime.UtcNow.Ticks;
+            var manifestUrls = BuildManifestCandidateUrls(repo, currentVer, utcTicks);
 
             foreach (var url in manifestUrls)
             {
@@ -161,6 +173,9 @@ public sealed class UpdateService
                 }
                 catch { }
             }
+
+            // Fallback ONLY if direct GitHub Release asset URLs are unreachable
+            manifest ??= await TryFetchManifestViaGithubApiFallbackAsync(repo, utcTicks, ct);
 
             if (manifest is null)
             {
@@ -209,7 +224,7 @@ public sealed class UpdateService
                 lock (_checkLock) { _lastVerifiedUpdate = result; }
             }
             result.Message = result.HasUpdate
-                ? $"Doğrulanmış yeni sürüm hazır: v{result.LatestVersion} ({result.ReleaseDate})"
+                ? $"Yeni kurumsal güncelleme hazır: v{result.LatestVersion} ({result.ReleaseDate})"
                 : $"Uygulamanız güncel (Sürüm {currentVer} · {BuildConfig.BuildTimestampFormatted}).";
             return result;
         }
@@ -218,6 +233,53 @@ public sealed class UpdateService
             result.CheckedOk = false;
             result.Message = $"Güncelleme kontrol edilemedi (çevrimdışı olabilirsiniz): {ex.Message}";
             return result;
+        }
+    }
+
+    private static async Task<UpdateManifestDto?> TryFetchManifestViaGithubApiFallbackAsync(string repo, long utcTicks, CancellationToken ct)
+    {
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{repo}/releases/latest");
+            req.Headers.TryAddWithoutValidation("Accept", "application/vnd.github+json");
+            req.Headers.TryAddWithoutValidation("Cache-Control", "no-cache, no-store, max-age=0");
+            req.Headers.TryAddWithoutValidation("Pragma", "no-cache");
+            using var apiResp = await Http.SendAsync(req, HttpCompletionOption.ResponseContentRead, ct);
+            if (!apiResp.IsSuccessStatusCode) return null;
+
+            using var doc = JsonDocument.Parse(await apiResp.Content.ReadAsStringAsync(ct));
+            if (!doc.RootElement.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array)
+                return null;
+
+            string? assetUrl = null;
+            foreach (var asset in assets.EnumerateArray())
+            {
+                var name = asset.TryGetProperty("name", out var nEl) ? nEl.GetString() ?? "" : "";
+                if (name.Equals("latest.json", StringComparison.OrdinalIgnoreCase) ||
+                    name.Equals("update.json", StringComparison.OrdinalIgnoreCase))
+                {
+                    var dl = asset.TryGetProperty("browser_download_url", out var uEl) ? uEl.GetString() ?? "" : "";
+                    if (IsAllowedGithubUrl(dl, requireRepoPath: true, requireReleaseDownloadPath: true))
+                    {
+                        assetUrl = $"{dl}?t={utcTicks}";
+                        break;
+                    }
+                }
+            }
+            if (string.IsNullOrWhiteSpace(assetUrl)) return null;
+
+            using var resp = await GetWithSafeGithubRedirectsAsync(assetUrl, HttpCompletionOption.ResponseContentRead, ct);
+            if (resp == null || !resp.IsSuccessStatusCode) return null;
+            var json = await resp.Content.ReadAsStringAsync(ct);
+            var parsed = JsonSerializer.Deserialize<UpdateManifestDto>(json, new JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true
+            });
+            return parsed != null && !string.IsNullOrWhiteSpace(parsed.Version) ? parsed : null;
+        }
+        catch
+        {
+            return null;
         }
     }
 
@@ -255,7 +317,10 @@ public sealed class UpdateService
             if (!IsAllowedGithubUrl(current, requireRepoPath: hops == 0))
                 throw new InvalidOperationException($"Güvenlik reddi: İzin verilmeyen yönlendirme adresi ({current}).");
 
-            var resp = await Http.GetAsync(current, completion, ct);
+            using var req = new HttpRequestMessage(HttpMethod.Get, current);
+            req.Headers.TryAddWithoutValidation("Cache-Control", "no-cache, no-store, max-age=0");
+            req.Headers.TryAddWithoutValidation("Pragma", "no-cache");
+            var resp = await Http.SendAsync(req, completion, ct);
             int status = (int)resp.StatusCode;
             if (status is 301 or 302 or 303 or 307 or 308 && resp.Headers.Location != null)
             {
@@ -276,6 +341,7 @@ public sealed class UpdateService
     /// </summary>
     public async Task<(bool Ok, string Message)> DownloadAndInstallUpdateAsync(
         Action<int, double, double, string> onProgress,
+        Action? beforeLaunchInstaller = null,
         CancellationToken ct = default)
     {
         UpdateCheckResultDto? verified;
@@ -364,16 +430,21 @@ public sealed class UpdateService
                 return (false, "Dijital imza doğrulanamadı! Kurulum güvenlik gerekçesiyle durduruldu.");
             }
 
-            onProgress(100, fileMb, fileMb, "Doğrulandı. Kurulum başlatılıyor...");
+            onProgress(100, fileMb, fileMb, "Doğrulandı. Sessiz güncelleme başlatılıyor...");
+
+            // Release single-instance mutex & stop background timers BEFORE spawning Inno Setup
+            // so Setup's AppMutex check never races with process teardown.
+            try { beforeLaunchInstaller?.Invoke(); } catch { }
 
             Process.Start(new ProcessStartInfo
             {
                 FileName = setupPath,
-                Arguments = "/SILENT /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS /NORESTART /RELAUNCH=1",
+                Arguments = SilentAutoUpdateInstallerArgs,
+                WorkingDirectory = stageDir,
                 UseShellExecute = true
             });
 
-            return (true, "Güncelleme kurulumu başlatıldı.");
+            return (true, "Sessiz güncelleme başlatıldı; uygulama otomatik olarak yeniden açılacaktır.");
         }
         catch (Exception ex)
         {

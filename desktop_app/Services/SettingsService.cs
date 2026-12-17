@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using FsmvuMevzuatAsistani.Models;
+using Microsoft.Win32;
 
 namespace FsmvuMevzuatAsistani.Services;
 
@@ -76,8 +77,48 @@ public sealed class SettingsService
                     }
                     loaded.StaffSignature ??= new StaffSignatureProfile();
                     loaded.SharedEncryptedApiKeyPool ??= new List<string>();
-                    if (string.IsNullOrWhiteSpace(loaded.PerfMode))
-                        loaded.PerfMode = "auto";
+
+                    // Migrate legacy theme default to native Windows "system" sync unless user explicitly locked a mode
+                    if (!loaded.ThemeExplicitlyChosen ||
+                        string.IsNullOrWhiteSpace(loaded.ThemeMode) ||
+                        (loaded.ThemeMode is not ("system" or "light" or "dark")))
+                    {
+                        loaded.ThemeMode = "system";
+                        mutated = true;
+                    }
+                    bool effectiveDark = ResolveEffectiveDarkMode(loaded.ThemeMode);
+                    if (loaded.DarkMode != effectiveDark)
+                    {
+                        loaded.DarkMode = effectiveDark;
+                        mutated = true;
+                    }
+
+                    // Clear stuck automatic "lite" / "auto" perfMode unless user explicitly selected "lite" in Settings
+                    if (!loaded.PerfModeExplicitlyChosen)
+                    {
+                        if (!string.Equals(loaded.PerfMode, "standard", StringComparison.OrdinalIgnoreCase))
+                        {
+                            loaded.PerfMode = "standard";
+                            mutated = true;
+                        }
+                    }
+                    else if (loaded.PerfMode is not ("standard" or "lite"))
+                    {
+                        loaded.PerfMode = "standard";
+                        mutated = true;
+                    }
+
+                    // Fix ASCII Turkish fallback in saved signature defaults
+                    if (string.Equals(loaded.StaffSignature.FullName?.Trim(), "Mahmut GOK", StringComparison.Ordinal))
+                    {
+                        loaded.StaffSignature.FullName = "Mahmut GÖK";
+                        mutated = true;
+                    }
+                    if (string.IsNullOrWhiteSpace(loaded.StaffSignature.Campus))
+                    {
+                        loaded.StaffSignature.Campus = "Topkapı Yerleşkesi";
+                        mutated = true;
+                    }
 
                     if (mutated) Save(loaded);
                     return loaded;
@@ -88,11 +129,46 @@ public sealed class SettingsService
 
         var defaults = new AppSettings
         {
-            GithubRepo = BuildConfig.LockedGithubRepo
+            GithubRepo = BuildConfig.LockedGithubRepo,
+            ThemeMode = "system",
+            DarkMode = IsWindowsDarkTheme(),
+            PerfMode = "standard"
         };
         Save(defaults);
         return defaults;
     }
+
+    /// <summary>
+    /// Reads Windows Personalize AppsUseLightTheme registry key (0 = Dark, 1 = Light).
+    /// </summary>
+    public static bool IsWindowsDarkTheme()
+    {
+        try
+        {
+            var raw = Registry.GetValue(
+                @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                "AppsUseLightTheme",
+                1);
+            if (raw is int i) return i == 0;
+            if (raw is long l) return l == 0;
+            if (raw != null && int.TryParse(raw.ToString(), out var parsed)) return parsed == 0;
+        }
+        catch { }
+        return false;
+    }
+
+    public static bool ResolveEffectiveDarkMode(string? themeMode)
+    {
+        var m = (themeMode ?? "system").Trim().ToLowerInvariant();
+        return m switch
+        {
+            "dark" => true,
+            "light" => false,
+            _ => IsWindowsDarkTheme()
+        };
+    }
+
+    public bool ResolveEffectiveDarkMode() => ResolveEffectiveDarkMode(Current.ThemeMode);
 
     public void Save(AppSettings settings)
     {

@@ -2,11 +2,26 @@
   {
     "id": "faq_azami_sure",
     "category": "Sınav & Azami Süre",
-    "levels": ["onlisans", "lisans"],
-    "excludeKeywords": ["lisansustu", "yuksek lisans", "doktora", "tez"],
-    "keywords": ["azami sure", "ek sinav", "1. ek sinav", "2. ek sinav", "44/c", "sinirsiz sinav"],
+    "levels": [
+      "onlisans",
+      "lisans"
+    ],
+    "excludeKeywords": [
+      "lisansustu",
+      "yuksek lisans",
+      "doktora",
+      "tez"
+    ],
+    "keywords": [
+      "azami sure",
+      "ek sinav",
+      "1. ek sinav",
+      "2. ek sinav",
+      "44/c",
+      "sinirsiz sinav"
+    ],
     "question": "Azami öğrenim süresini dolduran öğrenciye verilecek 1. ve 2. ek sınav şartları nelerdir?",
-    "answerMarkdown": "2547 sayılı Kanun'un **44/c maddesi**, **FSMVÜ Ön Lisans ve Lisans Eğitim ve Öğretim Yönetmeliği** ve **Ek Sınav ve Ek Süre Uygulama Esasları** uyarınca:\n\n1. **Azami Süreler:** Ön lisans programlarında **4 yıl**, 4 yıllık lisans programlarında **7 yıl**dır (Hazırlık sınıfı ve onaylı kayıt dondurma dönemleri bu süreden sayılmaz).\n2. **2 Ek Sınav Hakkı:** Azami süre sonunda mezun olamayan öğrencilere, devam şartını yerine getirdikleri başarısız dersler için **2 (iki) ek sınav hakkı** (1. Ek Sınav ve 2. Ek Sınav) verilir.\n3. **Ek Süre Hakları:**\n   - Ek sınavlar sonunda başarısız/alınmamış ders sayısını **5 ve altına** indiren öğrencilere **3 yarıyıl** ek süre verilir.\n   - Ek sınavları almadan doğrudan **5 derse kadar** başarısız olan öğrencilere **4 yarıyıl** ek süre tanınır.\n   - Sadece **1 (tek) dersten** başarısız olanlara öğrencilik haklarından yararlanmaksızın **sınırsız sınav hakkı** verilir.\n4. **Kayıt Silme:** Ek sınavlar sonunda başarısız ders sayısı **6 veya daha fazla** kalan öğrencilerin Üniversite ile ilişiği kesilir.\n\n*(Kaynak: [2547 Sayılı Yükseköğretim Kanunu, m.44/c], [Ek Sınav ve Ek Süre Uygulama Esasları])*",
+    "answerMarkdown": "2547 sayılı Kanun'un **44/c maddesi**, **FSMVÜ Ön Lisans ve Lisans Eğitim ve Öğretim Yönetmeliği** ve **Ek Sınav ve Ek Süre Uygulama Esasları** uyarınca:\n\n1. **Azami Süreler:** Ön lisans programlarında **4 yıl**, 4 yıllık lisans programlarında **7 yıl**dır (Hazırlık sınıfı ve onaylı kayıt dondurma dönemleri bu süreden sayılmaz).\n2. **2 Ek Sınav Hakkı:** Azami süre sonunda mezun olamayan öğrencilere, devam şartını yerine getirdikleri başarısız dersler için **2 (iki) ek sınav hakkı** (1. Ek Sınav ve 2. Ek Sınav) verilir.\n3. **Ek Süre Hakları:**\n- Ek sınavlar sonunda başarısız/alınmamış ders sayısını **5 ve altına** indiren öğrencilere **3 yarıyıl** ek süre verilir.\n- Ek sınavları almadan doğrudan **5 derse kadar** başarısız olan öğrencilere **4 yarıyıl** ek süre tanınır.\n- Sadece **1 (tek) dersten** başarısız olanlara öğrencilik haklarından yararlanmaksızın **sınırsız sınav hakkı** verilir.\n4. **Kayıt Silme:** Ek sınavlar sonunda başarısız ders sayısı **6 veya daha fazla** kalan öğrencilerin Üniversite ile ilişiği kesilir.\n\n*(Kaynak: [2547 Sayılı Yükseköğretim Kanunu, m.44/c], [Ek Sınav ve Ek Süre Uygulama Esasları])*",
     "legalBasis": "2547 Sayılı Kanun m.44/c · FSMVÜ Ön Lisans ve Lisans Yönetmeliği",
     "articleRef": "m.44/c",
     "docId": "ust_kanun_2547",
@@ -18,9 +33,18 @@
   {
     "id": "faq_lisansustu_azami",
     "category": "Lisansüstü",
-    "levels": ["lisansustu"],
+    "levels": [
+      "lisansustu"
+    ],
     "excludeKeywords": [],
-    "keywords": ["lisansustu azami", "yuksek lisans azami", "doktora azami", "tezli sure", "tezsiz sure", "lisansustu ek sinav"],
+    "keywords": [
+      "lisansustu azami",
+      "yuksek lisans azami",
+      "doktora azami",
+      "tezli sure",
+      "tezsiz sure",
+      "lisansustu ek sinav"
+    ],
     "question": "Lisansüstü (Yüksek Lisans / Doktora) programlarda normal ve azami öğrenim süreleri nelerdir?",
     "answerMarkdown": "**YÖK Lisansüstü Eğitim ve Öğretim Yönetmeliği** ve **FSMVÜ Lisansüstü Eğitim ve Öğretim Yönetmeliği** uyarınca:\n\n- **Tezli Yüksek Lisans:** Normal süre **4 yarıyıl**, azami süre **6 yarıyıl**dır (bilimsel hazırlık hariç).\n- **Tezsiz Yüksek Lisans:** En az **2 yarıyıl**, azami **3 yarıyıl**dır.\n- **Doktora (Yüksek Lisans derecesiyle):** Normal süre **8 yarıyıl**, azami süre **12 yarıyıl**dır.\n- **Doktora (Lisans derecesiyle bütünleşik):** Normal süre **10 yarıyıl**, azami süre **14 yarıyıl**dır.\n- **Ek Sınav Farkı:** 2547 m.44/c'deki 1. ve 2. ek sınav hakkı ön lisans/lisans içindir; lisansüstü programlarda azami süre dolduğunda ders/tez başarısızlığı hâlinde doğrudan ilişik kesme uygulanır (tez savunma düzeltme süreleri hariç).\n\n*(Kaynak: [FSMVÜ Lisansüstü Eğitim ve Öğretim Yönetmeliği], [YÖK Lisansüstü Eğitim ve Öğretim Yönetmeliği])*",
     "legalBasis": "FSMVÜ Lisansüstü Yönetmeliği · YÖK Lisansüstü Çerçeve Yönetmeliği",
@@ -34,9 +58,22 @@
   {
     "id": "faq_butunleme",
     "category": "Sınav & Not",
-    "levels": ["onlisans", "lisans"],
-    "excludeKeywords": ["lisansustu", "doktora", "hazirlik"],
-    "keywords": ["butunleme", "butunleme sinavi", "kimler girebilir", "basari notu", "dc dd"],
+    "levels": [
+      "onlisans",
+      "lisans"
+    ],
+    "excludeKeywords": [
+      "lisansustu",
+      "doktora",
+      "hazirlik"
+    ],
+    "keywords": [
+      "butunleme",
+      "butunleme sinavi",
+      "kimler girebilir",
+      "basari notu",
+      "dc dd"
+    ],
     "question": "Bütünleme sınavına kimler girebilir ve başarı notu nasıl hesaplanır?",
     "answerMarkdown": "**FSMVÜ Ön Lisans ve Lisans Eğitim ve Öğretim Yönetmeliği** ve **Bütünleme Sınavı Uygulama Esasları** uyarınca:\n\n- **Kimler Girebilir:** Final sınavına girme hakkı kazanıp sınava girmeyen veya girdiği hâlde **FF / FD** notu alan öğrenciler ile koşullu geçer (**DC / DD**) notunu yükseltmek isteyen öğrenciler akademik takvimdeki tarihlerde OBS üzerinden başvurarak bütünleme sınavına girebilir.\n- **Devamsız (DZ):** Devam şartını sağlayamadığı için **DZ** alan öğrenciler final ve bütünleme sınavlarına giremez.\n- **Not Hesabı:** Bütünleme sınavında alınan not final sınavı yerine geçer ve dönem içi notlarla birlikte nihai harf notu hesaplanır.\n\n*(Kaynak: [FSMVÜ Ön Lisans ve Lisans Eğitim ve Öğretim Yönetmeliği], [Bütünleme Sınavı Uygulama Esasları])*",
     "legalBasis": "FSMVÜ Ön Lisans ve Lisans Yönetmeliği · Bütünleme Uygulama Esasları",
@@ -50,9 +87,20 @@
   {
     "id": "faq_tek_ders",
     "category": "Sınav & Mezuniyet",
-    "levels": ["onlisans", "lisans"],
-    "excludeKeywords": ["lisansustu", "hazirlik"],
-    "keywords": ["tek ders", "tek ders sinavi", "mezuniyet sinavi", "tek dersten"],
+    "levels": [
+      "onlisans",
+      "lisans"
+    ],
+    "excludeKeywords": [
+      "lisansustu",
+      "hazirlik"
+    ],
+    "keywords": [
+      "tek ders",
+      "tek ders sinavi",
+      "mezuniyet sinavi",
+      "tek dersten"
+    ],
     "question": "Tek ders sınavına kimler başvurabilir ve şartları nelerdir?",
     "answerMarkdown": "**FSMVÜ Ön Lisans ve Lisans Eğitim ve Öğretim Yönetmeliği** ve **Bütünleme ve Tek Ders Sınavı Kılavuzu** uyarınca:\n\n- Mezuniyet için gerekli tüm dersleri almış, devam şartını yerine getirmiş ve yalnızca **tek bir dersten başarısız (FF/FD)** olmuş veya GANO'su **2.00'nin altında** olduğu için tek bir dersten not yükselterek mezun olabilecek durumdaki öğrencilere tanınır.\n- Devamsızlıktan (**DZ**) kalınan veya hiç alınmamış bir ders için tek ders sınav hakkı verilmez.\n- Başvurular akademik takvimde ilan edilen tarihlerde ilgili Fakülte/MYO'ya yapılır.\n\n*(Kaynak: [FSMVÜ Ön Lisans ve Lisans Eğitim ve Öğretim Yönetmeliği], [Bütünleme ve Tek Ders Sınavı Kılavuzu])*",
     "legalBasis": "FSMVÜ Ön Lisans ve Lisans Eğitim ve Öğretim Yönetmeliği",
@@ -66,9 +114,21 @@
   {
     "id": "faq_mazeret_sinavi",
     "category": "Sınav & Not",
-    "levels": ["onlisans", "lisans"],
-    "excludeKeywords": ["ders kayit", "kayit mazeret"],
-    "keywords": ["mazeret sinavi", "mazeret sinav", "saglik raporu sinav", "vize mazeret", "final mazeret"],
+    "levels": [
+      "onlisans",
+      "lisans"
+    ],
+    "excludeKeywords": [
+      "ders kayit",
+      "kayit mazeret"
+    ],
+    "keywords": [
+      "mazeret sinavi",
+      "mazeret sinav",
+      "saglik raporu sinav",
+      "vize mazeret",
+      "final mazeret"
+    ],
     "question": "Mazeret sınavı başvurusu nasıl yapılır ve hangi sınavlar için geçerlidir?",
     "answerMarkdown": "**FSMVÜ Ön Lisans ve Lisans Eğitim ve Öğretim Yönetmeliği** kapsamında:\n\n- **Kapsam:** Mazeret sınavı kural olarak yalnızca **ara sınav (vize)** için uygulanır; final ve bütünleme sınavlarının mazereti (ilgili yıl Senato/Yönetim Kurulu istisnaları hariç) bulunmamaktadır.\n- **Başvuru Süresi:** Öğrenci, haklı ve geçerli mazeretini (tam teşekküllü sağlık raporu, birinci derece yakın vefatı vb.) mazeretin bitiminden itibaren yönetmelikte belirtilen süre içinde dilekçe ve belgeleriyle ilgili Fakülte Dekanlığına / MYO Müdürlüğüne sunar.\n- **Onay:** Mazeretin kabulüne ilgili **Birim Yönetim Kurulu** karar verir.\n\n*(Kaynak: [FSMVÜ Ön Lisans ve Lisans Eğitim ve Öğretim Yönetmeliği])*",
     "legalBasis": "FSMVÜ Ön Lisans ve Lisans Eğitim ve Öğretim Yönetmeliği",
@@ -82,11 +142,22 @@
   {
     "id": "faq_mazeretli_ders_kayit",
     "category": "Kayıt & Ders Kaydı",
-    "levels": ["onlisans", "lisans", "lisansustu"],
-    "excludeKeywords": ["mazeret sinav"],
-    "keywords": ["mazeretli ders kayit", "ders kaydini kacirdim", "gec ders kaydi", "ekle birak kacirdim"],
+    "levels": [
+      "onlisans",
+      "lisans",
+      "lisansustu"
+    ],
+    "excludeKeywords": [
+      "mazeret sinav"
+    ],
+    "keywords": [
+      "mazeretli ders kayit",
+      "ders kaydini kacirdim",
+      "gec ders kaydi",
+      "ekle birak kacirdim"
+    ],
     "question": "Mazeretli ders kaydı başvurusu nasıl yapılır?",
-    "answerMarkdown": "**FSMVÜ Mazeretli Ders Kayıt Uygulama Esasları** uyarınca:\n\n- Akademik takvimde ilan edilen ders kayıt ve ders ekleme-bırakma süreleri içinde haklı ve geçerli bir mazeretle ders kaydını tamamlayamayan öğrenciler, mazeretlerini belgeleyen dilekçe ile **ilgili Fakülte/MYO/Enstitüye** başvurur.\n- Öğrenim ücretinin yatırılmış olması ve **Birim Yönetim Kurulu** onayının ardından ders kaydı ÖİDB tarafından işlenir.\n\n*(Kaynak: [Mazeretli Ders Kayıt Uygulama Esasları], [Kayıt Yenileme ve Ders Kaydı Kılavuzu])*",
+    "answerMarkdown": "**FSMVÜ Mazeretli Ders Kayıt Uygulama Esasları** uyarınca:\n\n- Akademik takvimde ilan edilen ders kayıt ve ders ekleme-bırakma süreleri içinde haklı ve geçerli bir mazeretle ders kaydını tamamlayamayan öğrenciler, mazeretlerini belgeleyen dilekçe ile **ilgili Fakülte/MYO/Enstitüye** başvurur.\n- Öğrenim ücretinin yatırılmış olması ve **Birim Yönetim Kurulu** onayının ardından ders kaydı Öğrenci İşleri Direktörlüğü tarafından işlenir.\n\n*(Kaynak: [Mazeretli Ders Kayıt Uygulama Esasları], [Kayıt Yenileme ve Ders Kaydı Kılavuzu])*",
     "legalBasis": "FSMVÜ Mazeretli Ders Kayıt Uygulama Esasları",
     "articleRef": "Başvuru ve Onay",
     "docId": "usul_04",
@@ -98,9 +169,19 @@
   {
     "id": "faq_kayit_dondurma",
     "category": "Kayıt & İzin",
-    "levels": ["onlisans", "lisans"],
-    "excludeKeywords": ["lisansustu"],
-    "keywords": ["kayit dondurma", "izinli sayilma", "kayit dondur", "gecici ayrilma"],
+    "levels": [
+      "onlisans",
+      "lisans"
+    ],
+    "excludeKeywords": [
+      "lisansustu"
+    ],
+    "keywords": [
+      "kayit dondurma",
+      "izinli sayilma",
+      "kayit dondur",
+      "gecici ayrilma"
+    ],
     "question": "Kayıt dondurma süresi en fazla ne kadardır ve burs/azami süreyi etkiler mi?",
     "answerMarkdown": "**FSMVÜ Ön Lisans ve Lisans Eğitim ve Öğretim Yönetmeliği**, **Geçici Ayrılma ve Kayıt Dondurma Kılavuzu** ve **Burs Yönergesi** uyarınca:\n\n- **Süre Sınırı:** Haklı ve geçerli mazeretle ilgili Birim Yönetim Kurulu kararıyla bir defada en fazla **2 yarıyıl (1 yıl)**, tüm öğrenim süresi boyunca ise lisans programlarında en fazla **4 yarıyıl**, ön lisans programlarında en fazla **2 yarıyıl** kayıt dondurulabilir.\n- **Azami Süre & Burs:** Onaylı kayıt dondurma dönemleri **azami öğrenim süresinden ve burs süresinden sayılmaz**.\n- **Başvuru:** Kural olarak ders ekleme-bırakma süresinin sonuna kadar (ani sağlık/afet gibi zorunlu hâller hariç) ilgili Fakülte/MYO'ya yapılır.\n\n*(Kaynak: [FSMVÜ Ön Lisans ve Lisans Eğitim ve Öğretim Yönetmeliği], [Geçici Ayrılma ve Kayıt Dondurma Kılavuzu])*",
     "legalBasis": "FSMVÜ Ön Lisans ve Lisans Yönetmeliği · Burs Yönergesi",
@@ -114,9 +195,20 @@
   {
     "id": "faq_cap_sartlari",
     "category": "ÇAP & Yandal",
-    "levels": ["onlisans", "lisans"],
-    "excludeKeywords": ["yandal"],
-    "keywords": ["cift anadal", "cap basvuru", "cap sartlari", "basari dilimi", "cap ucret"],
+    "levels": [
+      "onlisans",
+      "lisans"
+    ],
+    "excludeKeywords": [
+      "yandal"
+    ],
+    "keywords": [
+      "cift anadal",
+      "cap basvuru",
+      "cap sartlari",
+      "basari dilimi",
+      "cap ucret"
+    ],
     "question": "Çift Anadal Programı (ÇAP) başvurusunda minimum GANO, başarı dilimi ve ücret şartları nelerdir?",
     "answerMarkdown": "**YÖK Çerçeve Yönetmeliği** ve **FSMVÜ Çift Anadal Programı (ÇAP) Yönergesi** uyarınca:\n\n1. **Başvuru Zamanı:** Lisans programlarında en erken **3. yarıyılın**, en geç **5. yarıyılın** başında (ön lisansta 2. veya 3. yarıyıl başında) başvurulur.\n2. **GANO ve Başarı Sırası:** Anadal programında tüm derslerden başarılı olmak, GANO'nun en az **2.72 / 4.00 (70/100)** olması ve ilgili sınıfın **başarı sıralamasında ilk %20** içinde yer almak gerekir. *(İlk %20'ye giremeyen ancak GANO şartını sağlayan öğrenciler, hedef programın ilgili yıldaki ÖSYM taban puanına sahipse başvurabilir.)*\n3. **Ücret:** Normal öğrenim süresinde ÇAP için **ek öğrenim ücreti ödenmez** (anadaldan mezuniyet sonrası uzayan ek dönemlerde yönerge hükümleri uygulanır).\n\n*(Kaynak: [Çift Anadal Programı (ÇAP) Yönergesi], [YÖK Geçiş, ÇAP ve Yandal Yönetmeliği])*",
     "legalBasis": "FSMVÜ ÇAP Yönergesi · YÖK Çerçeve Yönetmeliği",
@@ -130,9 +222,19 @@
   {
     "id": "faq_yandal",
     "category": "ÇAP & Yandal",
-    "levels": ["lisans"],
-    "excludeKeywords": ["cift anadal"],
-    "keywords": ["yandal", "yan dal", "yandal basvuru", "yandal not ortalamasi", "yandal sertifikasi"],
+    "levels": [
+      "lisans"
+    ],
+    "excludeKeywords": [
+      "cift anadal"
+    ],
+    "keywords": [
+      "yandal",
+      "yan dal",
+      "yandal basvuru",
+      "yandal not ortalamasi",
+      "yandal sertifikasi"
+    ],
     "question": "Yandal programı başvuru şartları ve minimum not ortalaması nedir?",
     "answerMarkdown": "**FSMVÜ Yandal Programı Yönergesi** ve **YÖK Yönetmeliği** uyarınca:\n\n- **Başvuru Zamanı:** Anadal lisans programının en erken **3. yarıyılı**, en geç **6. yarıyılı** başında başvurulabilir.\n- **GANO Şartı:** Anadal programındaki tüm kredili dersleri başarıyla tamamlamış olmak ve GANO'nun en az **2.50 / 4.00** olması gerekir.\n- **Belge:** Yandal ayrı bir diploma vermez; mezuniyetle birlikte **Yandal Sertifikası** düzenlenir.\n\n*(Kaynak: [Yandal Programı Yönergesi])*",
     "legalBasis": "FSMVÜ Yandal Programı Yönergesi",
@@ -146,9 +248,20 @@
   {
     "id": "faq_ek_madde_1",
     "category": "Yatay Geçiş",
-    "levels": ["onlisans", "lisans", "hazirlik"],
-    "excludeKeywords": ["gano ile yatay"],
-    "keywords": ["ek madde 1", "ek madde-1", "merkezi yerlestirme puani", "myp yatay gecis"],
+    "levels": [
+      "onlisans",
+      "lisans",
+      "hazirlik"
+    ],
+    "excludeKeywords": [
+      "gano ile yatay"
+    ],
+    "keywords": [
+      "ek madde 1",
+      "ek madde-1",
+      "merkezi yerlestirme puani",
+      "myp yatay gecis"
+    ],
     "question": "Ek Madde-1 (Merkezi Yerleştirme Puanı) ile yatay geçiş şartları nelerdir?",
     "answerMarkdown": "**YÖK Geçiş Yönetmeliği Ek Madde-1** ve **FSMVÜ Kurum İçi ve Kurumlararası Yatay Geçiş Yönergesi** uyarınca:\n\n1. **Taban Puan Şartı:** Öğrencinin kayıt olduğu yıldaki merkezi yerleştirme (YKS/ÖSYM) puanı, geçmek istediği programın **aynı yıldaki taban puanına eşit veya yüksek** olmalıdır.\n2. **Sınıf/GANO:** Hazırlık sınıfı dahil ara sınıflarda başvuru yapılabilir; **GANO şartı aranmaz**.\n3. **Tek Seferlik Hak:** Ek Madde-1 hakkı öğrenim hayatı boyunca **yalnızca bir kez** kullanılabilir (ancak geçiş yapan öğrenci isterse sonraki başvuru döneminde kayıtlı olduğu eski programa dönebilir).\n4. **Burs Durumu:** Vakıf üniversitelerinde Ek Madde-1 geçişlerinde burs/indirim uygulaması ilgili yıl Mütevelli Heyeti ve Burs Yönergesi esaslarına tabidir.\n\n*(Kaynak: [YÖK Geçiş, ÇAP ve Yandal Yönetmeliği, Ek Madde-1], [Kurum İçi ve Kurumlararası Yatay Geçiş Yönergesi])*",
     "legalBasis": "YÖK Geçiş Yönetmeliği Ek Madde-1 · FSMVÜ Yatay Geçiş Yönergesi",
@@ -162,9 +275,21 @@
   {
     "id": "faq_gano_yatay_gecis",
     "category": "Yatay Geçiş",
-    "levels": ["onlisans", "lisans"],
-    "excludeKeywords": ["ek madde 1", "ek madde-1", "merkezi yerlestirme"],
-    "keywords": ["gano yatay gecis", "not ortalamasi yatay", "kurumlararasi yatay", "kurum ici yatay sart"],
+    "levels": [
+      "onlisans",
+      "lisans"
+    ],
+    "excludeKeywords": [
+      "ek madde 1",
+      "ek madde-1",
+      "merkezi yerlestirme"
+    ],
+    "keywords": [
+      "gano yatay gecis",
+      "not ortalamasi yatay",
+      "kurumlararasi yatay",
+      "kurum ici yatay sart"
+    ],
     "question": "GANO (Not Ortalaması) ile kurum içi ve kurumlararası yatay geçiş şartları nelerdir?",
     "answerMarkdown": "**YÖK Geçiş Yönetmeliği** ve **FSMVÜ Kurum İçi ve Kurumlararası Yatay Geçiş Yönergesi** uyarınca:\n\n- **Yasaklı Yarıyıllar:** Ön lisans ve lisans programlarının **hazırlık sınıfına**, **ilk yarıyılına** ve **son yarıyılına** (ön lisansta 4., 4 yıllık lisansta 8. yarıyıla) GANO ile yatay geçiş yapılamaz.\n- **Asgari GANO:** Kayıtlı olunan programda tüm derslerin alınmış ve genel not ortalamasının en az **2.29 / 4.00 (60/100)** olması gerekir *(FSMVÜ veya ilgili program daha yüksek taban GANO belirleyebilir)*.\n- **Disiplin:** Disiplin cezası almamış olmak gerekir.\n\n*(Kaynak: [Kurum İçi ve Kurumlararası Yatay Geçiş Yönergesi], [YÖK Geçiş Yönetmeliği])*",
     "legalBasis": "FSMVÜ Yatay Geçiş Yönergesi · YÖK Geçiş Yönetmeliği",
@@ -178,9 +303,17 @@
   {
     "id": "faq_yatay_burs",
     "category": "Burs & Yatay Geçiş",
-    "levels": ["onlisans", "lisans"],
+    "levels": [
+      "onlisans",
+      "lisans"
+    ],
     "excludeKeywords": [],
-    "keywords": ["kurum ici yatay burs", "yatay geciste burs", "giris bursu devam", "burs devam eder mi"],
+    "keywords": [
+      "kurum ici yatay burs",
+      "yatay geciste burs",
+      "giris bursu devam",
+      "burs devam eder mi"
+    ],
     "question": "Kurum içi yatay geçişte öğrencinin mevcut giriş bursu devam eder mi?",
     "answerMarkdown": "**FSMVÜ Burs Yönergesi** ve **Kurum İçi ve Kurumlararası Yatay Geçiş Yönergesi** çerçevesinde:\n\n- Kurum içi yatay geçiş yapan burslu/indirimli öğrencilerin bursunun devamı; **geçiş türüne (GANO / Ek Madde-1)**, **öğrencinin giriş yılına** ve **geçilen programın burs kontenjanı/taban puanı koşullarına** göre belirlenir.\n- Kesin işlem öncesinde öğrencinin **giriş yılı**, **burs türü (%100 / %50 / indirim)** ve **geçiş yöntemi** teyit edilerek ilgili yılın FSMVÜ Burs Yönergesi maddesi uygulanmalıdır.\n\n*(Kaynak: [Burs Yönergesi], [Kurum İçi ve Kurumlararası Yatay Geçiş Yönergesi])*",
     "legalBasis": "FSMVÜ Burs Yönergesi · Yatay Geçiş Yönergesi",
@@ -194,9 +327,20 @@
   {
     "id": "faq_burs_kesilme",
     "category": "Burs & Ücret",
-    "levels": ["onlisans", "lisans"],
-    "excludeKeywords": ["engelli", "kardes"],
-    "keywords": ["burs kesilir", "burslar hangi durumlarda", "burs suresi", "disiplin bursu"],
+    "levels": [
+      "onlisans",
+      "lisans"
+    ],
+    "excludeKeywords": [
+      "engelli",
+      "kardes"
+    ],
+    "keywords": [
+      "burs kesilir",
+      "burslar hangi durumlarda",
+      "burs suresi",
+      "disiplin bursu"
+    ],
     "question": "Burslar hangi durumlarda kesilir ve normal öğrenim süresi sonrası nasıl uygulanır?",
     "answerMarkdown": "**FSMVÜ Burs Yönergesi** uyarınca:\n\n- **ÖSYM Giriş Bursları:** Normal öğrenim süresi boyunca (ön lisansta 2, 4 yıllık lisansta 4 yıl; hazırlık ve onaylı kayıt dondurma dönemleri yönerge sınırları dahilinde hariç) **akademik başarı şartı aranmaksızın** devam eder.\n- **Normal Süre Aşımı:** Normal öğrenim süresini aşan öğrencilerde ücretlendirme giriş yılındaki yönerge ve Mütevelli Heyeti kararlarına göre yapılır.\n- **Kesilme Nedenleri:** Üniversiteden çıkarılma veya yönergede tanımlı ağır disiplin cezası alınması hâlinde burs kesilir; başarı/teşvik burslarında ise ilgili GANO/ders tekrarı şartları aranır.\n\n*(Kaynak: [Burs Yönergesi])*",
     "legalBasis": "FSMVÜ Burs Yönergesi",
@@ -210,9 +354,19 @@
   {
     "id": "faq_engelli_indirim",
     "category": "Burs & Engelsiz FSMVÜ",
-    "levels": ["onlisans", "lisans", "lisansustu"],
+    "levels": [
+      "onlisans",
+      "lisans",
+      "lisansustu"
+    ],
     "excludeKeywords": [],
-    "keywords": ["engelli indirim", "engelli burs", "engelsiz fsmvu", "engel orani", "saglik kurulu indirim"],
+    "keywords": [
+      "engelli indirim",
+      "engelli burs",
+      "engelsiz fsmvu",
+      "engel orani",
+      "saglik kurulu indirim"
+    ],
     "question": "Engelli öğrenci burs/indirimi ve sınav düzenlemeleri nasıl uygulanır?",
     "answerMarkdown": "**FSMVÜ Burs Yönergesi**, **Engelsiz FSMVÜ (Engelli Öğrenci Birimi) Yönergesi** ve **YÖK Yükseköğretim Kurumları Engelliler Danışma ve Koordinasyon Yönetmeliği** uyarınca:\n\n- **İndirim/Burs Şartı:** Tam teşekküllü devlet/üniversite hastanesinden alınmış geçerli Sağlık Kurulu Raporu ile başvurulur; uygulanacak indirim oranı öğrencinin **giriş yılı**, **engel oranı** ve **mevcut ÖSYM bursuyla birleşme (üst sınır) kuralına** göre ilgili yılın Burs Yönergesi ve Mütevelli Heyeti kararı esas alınarak belirlenir.\n- **Akademik/Sınav Desteği:** Ek sınav süresi, okuyucu/işaretleyici veya erişilebilir sınav salonu talepleri **Engelsiz FSMVÜ Birimi** ve ilgili Fakülte/MYO koordinasyonuyla sağlanır.\n\n*(Kaynak: [Burs Yönergesi], [Engelsiz FSMVÜ Yönergesi], [YÖK Engelliler Yönetmeliği])*",
     "legalBasis": "FSMVÜ Burs Yönergesi · Engelsiz FSMVÜ Yönergesi",
@@ -226,9 +380,20 @@
   {
     "id": "faq_askerlik",
     "category": "Askerlik & Tecil",
-    "levels": ["onlisans", "lisans", "lisansustu"],
+    "levels": [
+      "onlisans",
+      "lisans",
+      "lisansustu"
+    ],
     "excludeKeywords": [],
-    "keywords": ["askerlik", "tecil", "askeralma", "7179", "28 yas", "32 yas"],
+    "keywords": [
+      "askerlik",
+      "tecil",
+      "askeralma",
+      "7179",
+      "28 yas",
+      "32 yas"
+    ],
     "question": "Öğrencilerin askerlik erteleme (tecil) yaş ve süre sınırları nelerdir?",
     "answerMarkdown": "**7179 Sayılı Askeralma Kanunu (m.20)** uyarınca:\n\n- **Ön Lisans / Lisans:** Azami öğrenim süreleri içinde ve en fazla **28 yaşını** tamamladıkları yılın sonuna kadar ertelenir.\n- **Yüksek Lisans / Doktora:** En fazla **32 yaşını** tamamladıkları yılın sonuna kadar ertelenir.\n- **İşlem:** YÖKSİS üzerinden aktif öğrencilik bildirimi otomatik yapılır; yoklama kaçağı/bakaya veya kayıt yenilememe hâlinde öğrencinin e-Devlet/Askerlik Şubesi üzerinden durumunu kontrol etmesi gerekir.\n\n*(Kaynak: [7179 Sayılı Askeralma Kanunu, m.20])*",
     "legalBasis": "7179 Sayılı Askeralma Kanunu m.20",
@@ -242,9 +407,21 @@
   {
     "id": "faq_kvkk_veli",
     "category": "KVKK & Gizlilik",
-    "levels": ["onlisans", "lisans", "lisansustu", "hazirlik"],
+    "levels": [
+      "onlisans",
+      "lisans",
+      "lisansustu",
+      "hazirlik"
+    ],
     "excludeKeywords": [],
-    "keywords": ["veli", "anne baba", "kvkk", "not bilgisi", "ucuncu kisi", "6698"],
+    "keywords": [
+      "veli",
+      "anne baba",
+      "kvkk",
+      "not bilgisi",
+      "ucuncu kisi",
+      "6698"
+    ],
     "question": "Reşit öğrencinin not, devamsızlık veya kayıt bilgisi velisine (anne/babasına) verilebilir mi?",
     "answerMarkdown": "**6698 Sayılı Kişisel Verilerin Korunması Kanunu (KVKK)** uyarınca:\n\n- **18 yaşını doldurmuş (reşit)** öğrencinin not dökümü, devamsızlık, disiplin veya kayıt durumu **kişisel veri** niteliğindedir.\n- Öğrencinin **açık rızası** veya noter onaylı **özel vekâletnamesi** olmaksızın anne, baba veya üçüncü kişilere telefonla, e-postayla ya da yüz yüze bilgi paylaşımı **yapılamaz**.\n- Bilgi yalnızca öğrencinin kendisine (kimlik doğrulaması ile) veya resmî `@stu.fsm.edu.tr` / e-Devlet / OBS kanallarından verilir.\n\n*(Kaynak: [6698 Sayılı Kişisel Verilerin Korunması Kanunu])*",
     "legalBasis": "6698 Sayılı KVKK m.5 ve m.8",
@@ -258,9 +435,21 @@
   {
     "id": "faq_dilekce_suresi",
     "category": "Dilekçe & Bilgi Edinme",
-    "levels": ["onlisans", "lisans", "lisansustu", "hazirlik"],
+    "levels": [
+      "onlisans",
+      "lisans",
+      "lisansustu",
+      "hazirlik"
+    ],
     "excludeKeywords": [],
-    "keywords": ["dilekce suresi", "dilekce kac gun", "3071", "4982", "bilgi edinme", "cevap suresi"],
+    "keywords": [
+      "dilekce suresi",
+      "dilekce kac gun",
+      "3071",
+      "4982",
+      "bilgi edinme",
+      "cevap suresi"
+    ],
     "question": "Öğrenci dilekçelerine ve bilgi edinme başvurularına yasal yanıt süresi kaç gündür?",
     "answerMarkdown": "- **3071 Sayılı Dilekçe Hakkının Kullanılmasına Dair Kanun (m.7):** Dilekçelere en geç **30 gün** içinde gerekçeli olarak cevap verilir.\n- **4982 Sayılı Bilgi Edinme Hakkı Kanunu (m.11):** Bilgi edinme başvuruları **15 iş günü** içinde (başka bir kurum/birim görüşü gerekiyorsa en fazla **30 iş günü** içinde) sonuçlandırılır.\n\n*(Kaynak: [3071 Sayılı Kanun, m.7], [4982 Sayılı Kanun, m.11])*",
     "legalBasis": "3071 Sayılı Kanun m.7 · 4982 Sayılı Kanun m.11",
@@ -274,9 +463,18 @@
   {
     "id": "faq_yaz_okulu",
     "category": "Yaz Okulu",
-    "levels": ["onlisans", "lisans"],
+    "levels": [
+      "onlisans",
+      "lisans"
+    ],
     "excludeKeywords": [],
-    "keywords": ["yaz okulu", "yaz ogretimi", "kac ders yaz", "baska universite yaz", "yaz okulu kredi"],
+    "keywords": [
+      "yaz okulu",
+      "yaz ogretimi",
+      "kac ders yaz",
+      "baska universite yaz",
+      "yaz okulu kredi"
+    ],
     "question": "Yaz okulunda en fazla kaç ders/kredi alınabilir ve başka üniversiteden ders alınabilir mi?",
     "answerMarkdown": "**FSMVÜ Yaz Öğretimi (Yaz Okulu) Yönergesi** ve **Yaz Okulu Kılavuzu** uyarınca:\n\n- Yaz okulunda alınabilecek azami kredi/AKTS ve ders sayısı yönerge sınırlarına tabidir (başarısız olunan, alınmamış veya not yükseltmek istenen dersler).\n- Başka bir yükseköğretim kurumunun yaz okulundan ders alınabilmesi için ilgili dersin **FSMVÜ'de açılmamış olması**, ders içeriği/AKTS eşdeğerliğinin önceden **ilgili Bölüm/Fakülte Yönetim Kurulu tarafından onaylanması** ve taban puan şartının sağlanması gerekir.\n\n*(Kaynak: [Yaz Öğretimi (Yaz Okulu) Yönergesi], [Yaz Okulu Kılavuzu])*",
     "legalBasis": "FSMVÜ Yaz Öğretimi (Yaz Okulu) Yönergesi",
@@ -290,9 +488,21 @@
   {
     "id": "faq_diploma_teslim",
     "category": "Mezuniyet & Diploma",
-    "levels": ["onlisans", "lisans", "lisansustu"],
-    "excludeKeywords": ["on lisans diplomasi lisans"],
-    "keywords": ["diploma teslim", "diploma nasil alinir", "mezuniyet belgesi", "vekalet diploma", "diploma kayip"],
+    "levels": [
+      "onlisans",
+      "lisans",
+      "lisansustu"
+    ],
+    "excludeKeywords": [
+      "on lisans diplomasi lisans"
+    ],
+    "keywords": [
+      "diploma teslim",
+      "diploma nasil alinir",
+      "mezuniyet belgesi",
+      "vekalet diploma",
+      "diploma kayip"
+    ],
     "question": "Diploma nasıl teslim alınır? Vekâletle teslim veya kayıp diploma işlemi nasıl yapılır?",
     "answerMarkdown": "**FSMVÜ Diploma, Diploma Defteri, Mezuniyet Belgesi ve Sertifika Düzenleme Yönergesi** ve **Mezuniyet İşlemleri Kılavuzu** uyarınca:\n\n- **e-Devlet Mezun Belgesi:** Mezuniyet YÖKSİS'e işlendiği anda **e-Devlet üzerinden barkodlu Yükseköğretim Mezun Belgesi** anında alınabilir.\n- **Diploma Teslimi:** Mezuniyet ilişik kesme işlemleri tamamlandıktan sonra diploma yalnızca **mezunun kendisine** veya **noter onaylı özel vekâletname** ibraz eden vekiline kimlik kontrolüyle teslim edilir.\n- **Kayıp Diploma:** Kayıp hâlinde yönergedeki dilekçe ve prosedür tamamlanarak **İkinci Nüsha** düzenlenir.\n\n*(Kaynak: [Diploma, Diploma Defteri, Mezuniyet Belgesi ve Sertifika Düzenleme Yönergesi])*",
     "legalBasis": "FSMVÜ Diploma ve Mezuniyet Belgesi Yönergesi",
@@ -306,9 +516,18 @@
   {
     "id": "faq_diploma_eki",
     "category": "Mezuniyet & Diploma",
-    "levels": ["onlisans", "lisans", "lisansustu"],
+    "levels": [
+      "onlisans",
+      "lisans",
+      "lisansustu"
+    ],
     "excludeKeywords": [],
-    "keywords": ["diploma eki", "diploma supplement", "bologna", "ingilizce diploma eki"],
+    "keywords": [
+      "diploma eki",
+      "diploma supplement",
+      "bologna",
+      "ingilizce diploma eki"
+    ],
     "question": "Diploma Eki (Diploma Supplement) nedir ve öğrencilere nasıl verilir?",
     "answerMarkdown": "**FSMVÜ Diploma Eki Bilgilendirme Kılavuzu** ve **Diploma Yönergesi** uyarınca:\n\n- **Diploma Eki**, ana diplomanın yerine geçmeyen ancak mezunun akademik derecesini, ders/AKTS yapısını ve ulusal yükseköğretim sistemini uluslararası standartta açıklayan tamamlayıcı resmî belgedir.\n- Mezun olan tüm öğrencilere İngilizce olarak **ücretsiz** düzenlenir ve ana diplomayla birlikte teslim edilir.\n\n*(Kaynak: [Diploma Eki Bilgilendirme Kılavuzu], [Diploma Yönergesi])*",
     "legalBasis": "FSMVÜ Diploma Eki Bilgilendirme Kılavuzu",
@@ -322,11 +541,18 @@
   {
     "id": "faq_onlisans_diplomasi",
     "category": "Mezuniyet & Diploma",
-    "levels": ["lisans"],
+    "levels": [
+      "lisans"
+    ],
     "excludeKeywords": [],
-    "keywords": ["lisans tamamlayamayan", "onlisans diplomasi", "ilk 4 yariyil diploma", "on lisans belgesi"],
+    "keywords": [
+      "lisans tamamlayamayan",
+      "onlisans diplomasi",
+      "ilk 4 yariyil diploma",
+      "on lisans belgesi"
+    ],
     "question": "Lisans öğrenimini tamamlayamayan öğrenciler ön lisans diploması alabilir mi?",
-    "answerMarkdown": "**YÖK Lisans Öğrenimlerini Tamamlamayan veya Tamamlayamayanların Ön Lisans Diploması Almaları Hakkında Yönetmelik** uyarınca:\n\n- Bir lisans programının **ilk dört yarıyılının (en az 120 AKTS)** bütün derslerini başarıyla tamamlayıp genel not ortalaması şartını sağlayan öğrenciler, lisans öğrenimlerinden ayrılmaları hâlinde talepleri üzerine **Ön Lisans Diploması** alabilirler.\n- Başvuru ilgili Fakülte/ÖİDB üzerinden yapılır; öğrencinin lisans kaydı silinir.\n\n*(Kaynak: [Lisans Öğrenimlerini Tamamlamayanların Ön Lisans Diploması Almaları Hakkında Yönetmelik])*",
+    "answerMarkdown": "**YÖK Lisans Öğrenimlerini Tamamlamayan veya Tamamlayamayanların Ön Lisans Diploması Almaları Hakkında Yönetmelik** uyarınca:\n\n- Bir lisans programının **ilk dört yarıyılının (en az 120 AKTS)** bütün derslerini başarıyla tamamlayıp genel not ortalaması şartını sağlayan öğrenciler, lisans öğrenimlerinden ayrılmaları hâlinde talepleri üzerine **Ön Lisans Diploması** alabilirler.\n- Başvuru ilgili Fakülte / Öğrenci İşleri Direktörlüğü üzerinden yapılır; öğrencinin lisans kaydı silinir.\n\n*(Kaynak: [Lisans Öğrenimlerini Tamamlamayanların Ön Lisans Diploması Almaları Hakkında Yönetmelik])*",
     "legalBasis": "YÖK Ön Lisans Diploması Yönetmeliği",
     "articleRef": "Ön Lisans Diploması Alma Şartları",
     "docId": "ust_yok_onlisans_diploma",
@@ -338,9 +564,19 @@
   {
     "id": "faq_muafiyet_intibak",
     "category": "Ders Muafiyeti & İntibak",
-    "levels": ["onlisans", "lisans", "lisansustu"],
+    "levels": [
+      "onlisans",
+      "lisans",
+      "lisansustu"
+    ],
     "excludeKeywords": [],
-    "keywords": ["muafiyet", "intibak", "ders saydirma", "ders muafiyeti", "kredi transferi"],
+    "keywords": [
+      "muafiyet",
+      "intibak",
+      "ders saydirma",
+      "ders muafiyeti",
+      "kredi transferi"
+    ],
     "question": "Ders muafiyeti ve intibak başvurusu ne zaman ve nasıl yapılır?",
     "answerMarkdown": "**FSMVÜ Ön Lisans ve Lisans Eğitim ve Öğretim Yönetmeliği** uyarınca:\n\n- Daha önce başka bir yükseköğretim kurumunda başarılı olunan derslerden muafiyet talebi, kural olarak üniversiteye **ilk kayıt yaptırılan yarıyılın başında** (akademik takvim/yönetmelikte öngörülen süre içinde) onaylı **transkript ve ders içerikleriyle** birlikte ilgili Fakülte/MYO'ya dilekçeyle yapılır.\n- Değerlendirme **Bölüm Muafiyet/İntibak Komisyonu** önerisi ve **Birim Yönetim Kurulu** kararı ile kesinleşir; sınıf intibakı muaf olunan toplam AKTS'ye göre belirlenir.\n\n*(Kaynak: [FSMVÜ Ön Lisans ve Lisans Eğitim ve Öğretim Yönetmeliği])*",
     "legalBasis": "FSMVÜ Ön Lisans ve Lisans Yönetmeliği",
@@ -354,11 +590,20 @@
   {
     "id": "faq_staj_sgk",
     "category": "Staj & 5510 SGK",
-    "levels": ["onlisans", "lisans"],
+    "levels": [
+      "onlisans",
+      "lisans"
+    ],
     "excludeKeywords": [],
-    "keywords": ["staj", "staj sigortasi", "5510", "is kazasi sigorta", "zorunlu staj"],
+    "keywords": [
+      "staj",
+      "staj sigortasi",
+      "5510",
+      "is kazasi sigorta",
+      "zorunlu staj"
+    ],
     "question": "Zorunlu staj başvurusu ve 5510 sayılı Kanun kapsamında SGK sigorta girişi nasıl yapılır?",
-    "answerMarkdown": "**FSMVÜ Ön Lisans ve Lisans Staj Yönergesi** ve **5510 Sayılı Kanun (m.5/b)** uyarınca:\n\n- Zorunlu staj yapan öğrencilerin **iş kazası ve meslek hastalığı sigortası** Üniversite tarafından yapılır.\n- Öğrencinin staja başlamadan önce yönergede belirtilen iş günü öncesinde onaylı **Staj Başvuru Formu** ve gerekli evrakları ilgili Birim Staj Komisyonuna / SKS-ÖİDB sürecine teslim etmesi zorunludur; **sigorta girişi yapılmadan fiilî staja başlanamaz**.\n\n*(Kaynak: [Ön Lisans ve Lisans Staj Yönergesi], [YÖK Öğrenci İşleri Kritik Uygulama Esasları])*",
+    "answerMarkdown": "**FSMVÜ Ön Lisans ve Lisans Staj Yönergesi** ve **5510 Sayılı Kanun (m.5/b)** uyarınca:\n\n- Zorunlu staj yapan öğrencilerin **iş kazası ve meslek hastalığı sigortası** Üniversite tarafından yapılır.\n- Öğrencinin staja başlamadan önce yönergede belirtilen iş günü öncesinde onaylı **Staj Başvuru Formu** ve gerekli evrakları ilgili Birim Staj Komisyonuna / Sağlık, Kültür ve Spor / Öğrenci İşleri Direktörlüğü sürecine teslim etmesi zorunludur; **sigorta girişi yapılmadan fiilî staja başlanamaz**.\n\n*(Kaynak: [Ön Lisans ve Lisans Staj Yönergesi], [YÖK Öğrenci İşleri Kritik Uygulama Esasları])*",
     "legalBasis": "FSMVÜ Staj Yönergesi · 5510 Sayılı Kanun m.5/b",
     "articleRef": "Staj Sigortası ve Başvuru",
     "docId": "yonerge_08",
@@ -370,9 +615,22 @@
   {
     "id": "faq_hazirlik_muafiyet",
     "category": "Yabancı Dil Hazırlık",
-    "levels": ["hazirlik", "onlisans", "lisans"],
-    "excludeKeywords": ["arapca"],
-    "keywords": ["ingilizce hazirlik", "fsmept", "bept", "hazirlik muafiyet", "yds hazirlik", "hazirlik suresi"],
+    "levels": [
+      "hazirlik",
+      "onlisans",
+      "lisans"
+    ],
+    "excludeKeywords": [
+      "arapca"
+    ],
+    "keywords": [
+      "ingilizce hazirlik",
+      "fsmept",
+      "bept",
+      "hazirlik muafiyet",
+      "yds hazirlik",
+      "hazirlik suresi"
+    ],
     "question": "İngilizce Hazırlık Programı muafiyet şartları ve azami süresi nedir?",
     "answerMarkdown": "**FSMVÜ İngilizce Hazırlık Programı Eğitim ve Öğretim Yönergesi** ve **YÖK Yabancı Dil Öğretimi Yönetmeliği** uyarınca:\n\n- **Muafiyet:** FSMVÜ tarafından yapılan Yeterlik Sınavından (FSMEPT / BEPT) başarılı olan veya ÖSYM/Senato tarafından eşdeğerliği kabul edilen ulusal/uluslararası sınav (YDS, YÖKDİL, TOEFL IBT vb.) belgesini süresi içinde sunan öğrenciler hazırlıktan muaf tutulur.\n- **Azami Süre:** Yabancı dil hazırlık eğitiminde azami süre **2 yıl**dır; bu süre lisans/ön lisans azami öğrenim süresinden sayılmaz.\n\n*(Kaynak: [İngilizce Hazırlık Programı Yönergesi], [YÖK Yabancı Dil Öğretimi Yönetmeliği])*",
     "legalBasis": "FSMVÜ İngilizce Hazırlık Yönergesi · YÖK Yabancı Dil Yönetmeliği",
@@ -386,9 +644,19 @@
   {
     "id": "faq_arapca_hazirlik",
     "category": "Yabancı Dil Hazırlık",
-    "levels": ["hazirlik", "lisans"],
-    "excludeKeywords": ["ingilizce"],
-    "keywords": ["arapca hazirlik", "arapca muafiyet", "arapca yeterlik", "islami ilimler hazirlik"],
+    "levels": [
+      "hazirlik",
+      "lisans"
+    ],
+    "excludeKeywords": [
+      "ingilizce"
+    ],
+    "keywords": [
+      "arapca hazirlik",
+      "arapca muafiyet",
+      "arapca yeterlik",
+      "islami ilimler hazirlik"
+    ],
     "question": "Arapça Hazırlık Programı muafiyet ve başarı esasları nelerdir?",
     "answerMarkdown": "**FSMVÜ Arapça Hazırlık Programı Eğitim ve Öğretim Yönergesi** uyarınca:\n\n- Zorunlu Arapça hazırlık bulunan programlarda öğrenciler akademik yıl başında yapılan **Arapça Muafiyet / Yeterlik Sınavı** ile veya Senato tarafından kabul edilen eşdeğer dil puanı belgesiyle hazırlıktan muaf olabilirler.\n- Devam zorunluluğu ve geçme notu sınırları Arapça Hazırlık Yönergesinde belirlenen oranlara tabidir; azami hazırlık süresi **2 yıl**dır.\n\n*(Kaynak: [Arapça Hazırlık Programı Eğitim ve Öğretim Yönergesi])*",
     "legalBasis": "FSMVÜ Arapça Hazırlık Programı Yönergesi",
@@ -402,9 +670,18 @@
   {
     "id": "faq_dgs",
     "category": "Dikey Geçiş (DGS)",
-    "levels": ["onlisans", "lisans"],
+    "levels": [
+      "onlisans",
+      "lisans"
+    ],
     "excludeKeywords": [],
-    "keywords": ["dgs", "dikey gecis", "dgs intibak", "dgs kayit", "dgs sartli kayit"],
+    "keywords": [
+      "dgs",
+      "dikey gecis",
+      "dgs intibak",
+      "dgs kayit",
+      "dgs sartli kayit"
+    ],
     "question": "Dikey Geçiş (DGS) ile kayıt, şartlı kayıt ve ders intibakı nasıl yapılır?",
     "answerMarkdown": "**YÖK DGS Yönetmeliği**, **FSMVÜ Dikey Geçiş Yönergesi** ve **DGS Kılavuzu** uyarınca:\n\n- **Kayıt:** ÖSYM tarafından yerleştirilen adaylar e-Devlet veya yerleşke üzerinden kayıt yaptırır. Staj/tek ders nedeniyle henüz mezun olamamış adaylar YÖK'ün belirlediği tarihe kadar **şartlı kayıt** hakkından yararlanabilir.\n- **İntibak:** Ön lisans transkripti ve ders içerikleri ilgili Fakülte İntibak Komisyonunca incelenir; muaf tutulan derslerin AKTS toplamına göre öğrencinin başlayacağı yarıyıl ve kalan azami süre belirlenir.\n\n*(Kaynak: [Dikey Geçiş Yönergesi], [YÖK DGS Yönetmeliği], [Dikey Geçiş Kılavuzu])*",
     "legalBasis": "FSMVÜ Dikey Geçiş Yönergesi · YÖK DGS Yönetmeliği",
@@ -418,11 +695,22 @@
   {
     "id": "faq_ilisik_kesme",
     "category": "Kayıt Silme & Ücret",
-    "levels": ["onlisans", "lisans", "lisansustu", "hazirlik"],
+    "levels": [
+      "onlisans",
+      "lisans",
+      "lisansustu",
+      "hazirlik"
+    ],
     "excludeKeywords": [],
-    "keywords": ["ilisik kesme", "kayit silme", "kendi istegiyle kayit sil", "ucret iadesi", "kayit iptali"],
+    "keywords": [
+      "ilisik kesme",
+      "kayit silme",
+      "kendi istegiyle kayit sil",
+      "ucret iadesi",
+      "kayit iptali"
+    ],
     "question": "Kendi isteğiyle kayıt sildirme (ilişik kesme) ve öğrenim ücreti iadesi nasıl yapılır?",
-    "answerMarkdown": "**FSMVÜ Ön Lisans ve Lisans Eğitim ve Öğretim Yönetmeliği** ve **KYS Eğitim-Öğretim Formları** uyarınca:\n\n- Öğrenci kendi isteğiyle kaydını sildirmek için **Kayıt Sildirme / İlişik Kesme Dilekçesi** ile bizzat (veya noter onaylı özel vekâletname ile) Öğrenci İşleri Direktörlüğüne başvurur.\n- Kütüphane, mali işler ve ilgili birimlerin ilişik kesme onayları tamamlandıktan sonra kayıt silinir ve YÖKSİS'e bildirilir; lise diploması aslı varsa teslim edilir.\n- **Ücret İadesi:** Akademik yıl başlamadan veya dönem içindeki ayrılmalarda öğrenim ücreti iadesi, ilgili yılın **Mütevelli Heyeti Ücret ve İade Esasları** doğrultusunda Mali İşler Daire Başkanlığınca yürütülür.\n\n*(Kaynak: [FSMVÜ Ön Lisans ve Lisans Eğitim ve Öğretim Yönetmeliği], [Banka Hesap Bilgileri ve Kayıt Evrakları])*",
+    "answerMarkdown": "**FSMVÜ Ön Lisans ve Lisans Eğitim ve Öğretim Yönetmeliği** ve **KYS Eğitim-Öğretim Formları** uyarınca:\n\n- Öğrenci kendi isteğiyle kaydını sildirmek için **Kayıt Sildirme / İlişik Kesme Dilekçesi** ile bizzat (veya noter onaylı özel vekâletname ile) Öğrenci İşleri Direktörlüğüne başvurur.\n- Kütüphane, mali işler ve ilgili birimlerin ilişik kesme onayları tamamlandıktan sonra kayıt silinir ve YÖKSİS'e bildirilir; lise diploması aslı varsa teslim edilir.\n- **Ücret İadesi:** Akademik yıl başlamadan veya dönem içindeki ayrılmalarda öğrenim ücreti iadesi, ilgili yılın **Mütevelli Heyeti Ücret ve İade Esasları** doğrultusunda Mali İşler Direktörlüğünce yürütülür.\n\n*(Kaynak: [FSMVÜ Ön Lisans ve Lisans Eğitim ve Öğretim Yönetmeliği], [Banka Hesap Bilgileri ve Kayıt Evrakları])*",
     "legalBasis": "FSMVÜ Ön Lisans ve Lisans Yönetmeliği · Mali İşler Esasları",
     "articleRef": "Kayıt Silme ve İlişik Kesme",
     "docId": "yonetmelik_01",
@@ -434,9 +722,21 @@
   {
     "id": "faq_disiplin",
     "category": "Disiplin (2547 m.54)",
-    "levels": ["onlisans", "lisans", "lisansustu", "hazirlik"],
+    "levels": [
+      "onlisans",
+      "lisans",
+      "lisansustu",
+      "hazirlik"
+    ],
     "excludeKeywords": [],
-    "keywords": ["disiplin", "disiplin cezasi", "2547 madde 54", "kopya cezasi", "uzaklastirma", "kinama"],
+    "keywords": [
+      "disiplin",
+      "disiplin cezasi",
+      "2547 madde 54",
+      "kopya cezasi",
+      "uzaklastirma",
+      "kinama"
+    ],
     "question": "Öğrenci disiplin cezaları ve itiraz süreçleri hangi mevzuata tabidir?",
     "answerMarkdown": "**2547 Sayılı Yükseköğretim Kanunu'nun değişik 54. maddesi** uyarınca:\n\n- Öğrencilere verilebilecek disiplin cezaları ağırlık sırasıyla: **Kınama**, **Yükseköğretim kurumundan 1 hafta–1 ay uzaklaştırma**, **1 yarıyıl uzaklaştırma**, **2 yarıyıl uzaklaştırma** ve **Yükseköğretim kurumundan çıkarma**dır.\n- **Savunma ve İtiraz:** Savunma hakkı tanınmadan ceza verilemez (en az 7 gün savunma süresi). Tebliğden itibaren **15 gün** içinde Üniversite Yönetim Kuruluna itiraz veya idari yargı yoluna başvuru hakkı vardır.\n- **Burs/Yatay Geçiş Etkisi:** Uzaklaştırma ve çıkarma cezaları burs devamlılığı ve yatay geçiş uygunluğunu doğrudan etkiler.\n\n*(Kaynak: [2547 Sayılı Yükseköğretim Kanunu, m.54], [YÖK Öğrenci İşleri Kritik Uygulama Esasları])*",
     "legalBasis": "2547 Sayılı Yükseköğretim Kanunu m.54",
@@ -450,9 +750,20 @@
   {
     "id": "faq_uluslararasi_kabul",
     "category": "Uluslararası Öğrenci",
-    "levels": ["onlisans", "lisans", "lisansustu"],
+    "levels": [
+      "onlisans",
+      "lisans",
+      "lisansustu"
+    ],
     "excludeKeywords": [],
-    "keywords": ["uluslararasi ogrenci", "yabanci uyruklu", "tr-yos", "yos basvuru", "denklik belgesi", "ikamet"],
+    "keywords": [
+      "uluslararasi ogrenci",
+      "yabanci uyruklu",
+      "tr-yos",
+      "yos basvuru",
+      "denklik belgesi",
+      "ikamet"
+    ],
     "question": "Uluslararası (yabancı uyruklu) öğrencilerin kabul ve kayıt şartları nelerdir?",
     "answerMarkdown": "**FSMVÜ Ön Lisans ve Lisans Programlarına Yurt Dışından Öğrenci Kabul Yönergesi** ve **Uluslararası Lisansüstü Kabul Yönergesi** uyarınca:\n\n- Adaylar **TR-YÖS**, SAT veya Senato tarafından kabul edilen uluslararası sınav/lise diploma notlarıyla ilan edilen takvimde çevrim içi başvuru yapar.\n- Kesin kayıtta **lise diploması ve denklik belgesi** (İl Milli Eğitim Müdürlüğü / Türk Büyükelçiliğinden), pasaport/kimlik, dil yeterlik belgesi (Türkçe programlar için TÜMER/TÖMER, İngilizce/Arapça programlar için ilgili yeterlik) ve öğrenim ücreti dekontu istenir.\n\n*(Kaynak: [Yurt Dışından Öğrenci Kabul Yönergesi], [Uluslararası Lisansüstü Kabul Yönergesi])*",
     "legalBasis": "FSMVÜ Yurt Dışından Öğrenci Kabul Yönergesi",
@@ -466,9 +777,19 @@
   {
     "id": "faq_ozel_ogrenci",
     "category": "Özel Öğrenci & Değişim",
-    "levels": ["onlisans", "lisans", "lisansustu"],
+    "levels": [
+      "onlisans",
+      "lisans",
+      "lisansustu"
+    ],
     "excludeKeywords": [],
-    "keywords": ["ozel ogrenci", "baska universiteden ders", "misafir ogrenci", "erasmus", "farabi"],
+    "keywords": [
+      "ozel ogrenci",
+      "baska universiteden ders",
+      "misafir ogrenci",
+      "erasmus",
+      "farabi"
+    ],
     "question": "Özel öğrenci statüsüyle başka bir üniversiteden ders alma şartları nelerdir?",
     "answerMarkdown": "**YÖK Çerçeve Yönetmeliği** ve **FSMVÜ Özel Öğrenci İşlemleri Kılavuzu** uyarınca:\n\n- Öğrencinin kayıtlı olduğu programın eğitim-öğretim süresince özel öğrenci olarak başka bir yükseköğretim kurumundan ders alabilmesi için **her iki üniversitenin ilgili Yönetim Kurullarının olumlu kararı** gerekir.\n- Özel öğrencilikte geçirilen süre **öğrenim süresinden sayılır** ve öğrenim ücreti öğrencinin kayıtlı olduğu üniversiteye (FSMVÜ'ye) ödenir.\n- Özel öğrencilik süresi kural olarak tüm öğrenim boyunca **en fazla 2 yarıyıl**dır (sağlık/can güvenliği gibi YÖK istisnaları saklıdır).\n\n*(Kaynak: [Özel Öğrenci İşlemleri Kılavuzu], [YÖK Geçiş, ÇAP ve Yandal Yönetmeliği])*",
     "legalBasis": "FSMVÜ Özel Öğrenci Kılavuzu · YÖK Çerçeve Yönetmeliği",

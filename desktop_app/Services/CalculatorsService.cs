@@ -348,9 +348,9 @@ public sealed class CalculatorsService
             {
                 CalculatorName = "Resmî YÖK 4'lük ↔ 100'lük Not Dönüşümü",
                 VerdictBadge = "Bilgi",
-                SummaryTitle = $"{value.ToString("F2", TrCulture)} / 100  →  {gpa4.ToString("F2", TrCulture)} / 4,00",
+                SummaryTitle = $"{value.ToString("F2", TrCulture)} / 100 → {gpa4.ToString("F2", TrCulture)} / 4,00",
                 ExplanationMarkdown =
-                    $"Resmî YÖK dönüşüm tablosu esasına göre **{value.ToString("F2", TrCulture)} / 100** notunun 4'lük sistemdeki karşılığı **{gpa4.ToString("F2", TrCulture)} / 4,00**'tür.\n\n" +
+                    $"Resmî YÖK dönüşüm tablosu esasına göre **{value.ToString("F2", TrCulture)} / 100** notunun 4'lük sistemdeki karşılığı **{gpa4.ToString("F2", TrCulture)} / 4,00** olarak hesaplanır.\n\n" +
                     "*(Not: Üniversitenin kendi senato onaylı dönüşüm tablosu varsa öncelikle kurum tablosu, yoksa YÖK tablosu esas alınır.)*",
                 LegalBasis = "YÖK 4'lük Sistemdeki Notların 100'lük Sistemdeki Karşılıkları Tablosu",
                 Breakdown = new()
@@ -385,9 +385,9 @@ public sealed class CalculatorsService
             {
                 CalculatorName = "Resmî YÖK 4'lük ↔ 100'lük Not Dönüşümü",
                 VerdictBadge = "Bilgi",
-                SummaryTitle = $"{value.ToString("F2", TrCulture)} / 4,00  →  {grade100.ToString("F2", TrCulture)} / 100",
+                SummaryTitle = $"{value.ToString("F2", TrCulture)} / 4,00 → {grade100.ToString("F2", TrCulture)} / 100",
                 ExplanationMarkdown =
-                    $"Resmî YÖK dönüşüm tablosuna göre **{value.ToString("F2", TrCulture)} / 4,00** GANO değerinin 100'lük sistem karşılığı **{grade100.ToString("F2", TrCulture)}**'dır.",
+                    $"Resmî YÖK dönüşüm tablosuna göre **{value.ToString("F2", TrCulture)} / 4,00** GANO değerinin 100'lük sistemdeki karşılığı **{grade100.ToString("F2", TrCulture)}** olarak hesaplanır.",
                 LegalBasis = "YÖK 4'lük Sistemdeki Notların 100'lük Sistemdeki Karşılıkları Tablosu",
                 Breakdown = new()
                 {

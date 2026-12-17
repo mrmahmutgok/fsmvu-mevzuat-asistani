@@ -18,3 +18,4 @@
 
 ## Kalite Kapıları
 - Değişiklik sonrası `node --check`, DOM ID/CSS/Emoji denetimi, `dotnet build -c Release` (0 hata, 0 uyarı), `--self-test`, `scripts/secret-scan.ps1` ve gerçek tarayıcı görsel/performans doğrulaması çalıştırılır.
+- **GitHub Yayın Kuralı:** Kullanıcı yerel kurulumu gözüyle kontrol edip açıkça "GitHub'a gönder" onayı vermeden `git commit`, `git push` veya `gh release upload` çalıştırılmaz.

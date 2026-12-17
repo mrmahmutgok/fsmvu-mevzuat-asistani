@@ -1,9 +1,19 @@
-/* Zero-FOUC Theme, Sidebar & Balanced Performance Pre-Initializer */
+/* Zero-FOUC Native Windows System Theme Sync & Standard Performance Pre-Initializer */
 (function () {
   try {
-    var dark = localStorage.getItem('fsmvu_dark_mode');
-    if (dark === '1') {
+    var mode = localStorage.getItem('fsmvu_theme_mode');
+    if (mode !== 'system' && mode !== 'light' && mode !== 'dark') {
+      mode = 'system';
+    }
+    var sysDark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    var isDark = mode === 'dark' ? true : (mode === 'light' ? false : sysDark);
+    document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+    if (isDark) {
       document.documentElement.classList.add('dark-mode-init');
+      document.documentElement.style.backgroundColor = '#0A1318';
+    } else {
+      document.documentElement.classList.remove('dark-mode-init');
+      document.documentElement.style.backgroundColor = '#F4F7FA';
     }
 
     var collapsed = localStorage.getItem('fsmvu_sidebar_collapsed');
@@ -11,17 +21,10 @@
       document.documentElement.classList.add('rail-collapsed-init');
     }
 
-    // Default to crisp standard glass/depth mode; only auto-enable lite on genuine low-end (<=2 cores) or reduced-motion
-    var pref = localStorage.getItem('fsmvu_perf_mode') || 'standard';
-    var isLite = false;
-    if (pref === 'lite') {
-      isLite = true;
-    } else if (pref === 'auto') {
-      var reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      var veryLowCores = typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 2;
-      if (reducedMotion || veryLowCores) isLite = true;
-    }
-    document.documentElement.setAttribute('data-perf', isLite ? 'lite' : 'standard');
+    // Clear any previously stuck automatic "lite" mode unless user explicitly chose lite in Settings
+    var perfExplicit = localStorage.getItem('fsmvu_perf_explicit') === '1';
+    var pref = perfExplicit ? (localStorage.getItem('fsmvu_perf_mode') || 'standard') : 'standard';
+    document.documentElement.setAttribute('data-perf', pref === 'lite' ? 'lite' : 'standard');
   } catch (e) {
     document.documentElement.setAttribute('data-perf', 'standard');
   }

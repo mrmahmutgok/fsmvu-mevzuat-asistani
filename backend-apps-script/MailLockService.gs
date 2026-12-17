@@ -89,7 +89,7 @@ function upsertThreadLock(threadIdHash, status, staffName, staffEmail) {
     throw new Error('Geçersiz thread_id_hash (yalnızca SHA-256 hex kabul edilir).');
   }
   const safeStatus = (status === 'DRAFTED' || status === 'RELEASED') ? status : 'LOCKED';
-  const safeName = sanitizeSheetCell(String(staffName || 'ÖİDB Personeli').substring(0, 60));
+  const safeName = sanitizeSheetCell(String(staffName || 'Öğrenci İşleri Personeli').substring(0, 60));
   const safeEmail = sanitizeSheetCell(String(staffEmail || '').toLowerCase().trim());
 
   if (!safeEmail || !safeEmail.endsWith('@' + CONFIG.CORPORATE_DOMAIN)) {

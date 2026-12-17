@@ -60,7 +60,8 @@ try {
         @{ Name = "OPENROUTER_API_KEY"; Pattern = $pOpenRouterKey },
         @{ Name = "GOOGLE_OAUTH_TOKEN"; Pattern = $pGoogleTok },
         @{ Name = "PRIVATE_KEY_BLOCK"; Pattern = $pPrivKey },
-        @{ Name = "REAL_STUDENT_EMAIL"; Pattern = $pStuMail }
+        @{ Name = "REAL_STUDENT_EMAIL"; Pattern = $pStuMail },
+        @{ Name = "LEAKED_SCREENSHOT_STUDENT_NO"; Pattern = '\b(?:2340022025|2428011011)\b' }
     )
 
     $textExts = @('.cs', '.js', '.ts', '.html', '.css', '.json', '.md', '.txt', '.py', '.ps1', '.yml', '.yaml', '.gs', '.iss', '.csproj', '.xml', '.bat', '.example')

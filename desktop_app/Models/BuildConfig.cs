@@ -27,11 +27,13 @@ public static partial class BuildConfig
 
     private static string _oauthClientId = "";
     private static string _oauthClientSecret = "";
+    private static string _defaultAppsScriptUrl = "";
     private static long _buildTimestampUtc = 20261211170000L;
     private static bool _initialized;
 
     public static string OAuthClientId { get { EnsureInit(); return _oauthClientId; } }
     public static string OAuthClientSecret { get { EnsureInit(); return _oauthClientSecret; } }
+    public static string DefaultAppsScriptUrl { get { EnsureInit(); return _defaultAppsScriptUrl; } }
     public static long BuildTimestampUtc { get { EnsureInit(); return _buildTimestampUtc; } }
 
     public static bool HasOAuthCredentials =>
@@ -69,6 +71,7 @@ public static partial class BuildConfig
 
         _oauthClientId = (cid ?? "").Trim();
         _oauthClientSecret = (csec ?? "").Trim();
+        _defaultAppsScriptUrl = (gasUrl ?? "").Trim();
         if (ts > 20200101000000L)
             _buildTimestampUtc = ts;
     }

@@ -74,7 +74,7 @@ function cronEvery15Minutes() {
   const manifest = {
     schemaVersion: '1.0.0',
     updatedAt: nowIso,
-    updatedBy: 'FSMVÜ ÖİDB 7/24 Bulut Botu',
+    updatedBy: 'FSMVÜ Öğrenci İşleri Direktörlüğü 7/24 Bulut Botu',
     announcementsCount: payload.items.length,
     announcementsHash: sha256Hex(JSON.stringify(payload.items)),
     announcementsFileId: annResult.fileId,
@@ -91,7 +91,7 @@ function scrapeFsmvuBoard(boardUrl, sourceBoard, maxItems) {
   const resp = UrlFetchApp.fetch(boardUrl, {
     muteHttpExceptions: true,
     followRedirects: true,
-    headers: { 'User-Agent': 'FSMVU-OIDB-MevzuatBot/1.0' }
+    headers: { 'User-Agent': 'FSMVU-OgrenciIsleri-MevzuatBot/1.0' }
   });
   const code = resp.getResponseCode();
   if (code !== 200) {
@@ -130,7 +130,7 @@ function scrapeFsmvuBoard(boardUrl, sourceBoard, maxItems) {
         const dResp = UrlFetchApp.fetch(url, {
           muteHttpExceptions: true,
           followRedirects: true,
-          headers: { 'User-Agent': 'FSMVU-OIDB-MevzuatBot/1.0' }
+          headers: { 'User-Agent': 'FSMVU-OgrenciIsleri-MevzuatBot/1.0' }
         });
         if (dResp.getResponseCode() === 200) {
           const dHtml = dResp.getContentText('UTF-8');
@@ -185,7 +185,7 @@ function scrapeYokAnnouncements(maxItems) {
   const resp = UrlFetchApp.fetch(yokUrl, {
     muteHttpExceptions: true,
     followRedirects: true,
-    headers: { 'User-Agent': 'FSMVU-OIDB-MevzuatBot/1.0' }
+    headers: { 'User-Agent': 'FSMVU-OgrenciIsleri-MevzuatBot/1.0' }
   });
   const code = resp.getResponseCode();
   if (code !== 200) {
@@ -232,7 +232,7 @@ function scrapeResmiGazeteToday(maxItems) {
   const resp = UrlFetchApp.fetch('https://www.resmigazete.gov.tr/', {
     muteHttpExceptions: true,
     followRedirects: true,
-    headers: { 'User-Agent': 'FSMVU-OIDB-MevzuatBot/1.0' }
+    headers: { 'User-Agent': 'FSMVU-OgrenciIsleri-MevzuatBot/1.0' }
   });
   const code = resp.getResponseCode();
   if (code !== 200) {

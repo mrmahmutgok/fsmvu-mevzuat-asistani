@@ -193,7 +193,63 @@ public sealed class KnowledgeBaseService
                 catch { }
             }
 
+            NormalizeOperationalDataLocked();
             RebuildInMemoryIndexLocked();
+        }
+    }
+
+    /// <summary>
+    /// Normalizes legacy unit names into the current official name ("Öğrenci İşleri Direktörlüğü")
+    /// on operational calendar, FAQ, and alert payloads (never modifying Official Gazette corpus PDFs).
+    /// </summary>
+    public static string NormalizeInstitutionalTerminology(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return text ?? "";
+        var s = text;
+        s = Regex.Replace(s, @"\b\u00D6\u0130DB[\u2019']ye\b", "Öğrenci İşleri Direktörlüğüne", RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"\b\u00D6\u0130DB[\u2019']nin\b", "Öğrenci İşleri Direktörlüğünün", RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"\b\u00D6\u0130DB[\u2019']den\b", "Öğrenci İşleri Direktörlüğünden", RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"\b\u00D6\u0130DB[\u2019']de\b", "Öğrenci İşleri Direktörlüğünde", RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"\b\u00D6\u0130DB\s+\u0130\u015Flemi\b", "Direktörlük İşlemi", RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"\b\u00D6\u011Frenci\s+\u0130\u015Fleri\s+Daire\s+Ba\u015Fkanl\u0131\u011F\u0131nca\b", "Öğrenci İşleri Direktörlüğünce", RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"\b\u00D6\u011Frenci\s+\u0130\u015Fleri\s+Daire\s+Ba\u015Fkanl\u0131\u011F\u0131\b", "Öğrenci İşleri Direktörlüğü", RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"\bMali\s+\u0130\u015Fler\s+Daire\s+Ba\u015Fkanl\u0131\u011F\u0131nca\b", "Mali İşler Direktörlüğünce", RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"\bMali\s+\u0130\u015Fler\s+Daire\s+Ba\u015Fkanl\u0131\u011F\u0131\b", "Mali İşler Direktörlüğü", RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"SKS-\u00D6\u0130DB", "Sağlık, Kültür ve Spor / Öğrenci İşleri Direktörlüğü", RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"Fak\u00FClte/\u00D6\u0130DB", "Fakülte / Öğrenci İşleri Direktörlüğü", RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"\b\u00D6\u0130DB\b", "Öğrenci İşleri Direktörlüğü", RegexOptions.IgnoreCase);
+        return s;
+    }
+
+    private void NormalizeOperationalDataLocked()
+    {
+        if (Calendar?.Events != null)
+        {
+            foreach (var ev in Calendar.Events)
+            {
+                if (ev == null) continue;
+                ev.Title = NormalizeInstitutionalTerminology(ev.Title);
+                ev.Period = NormalizeInstitutionalTerminology(ev.Period);
+            }
+        }
+        if (VerifiedFaqs != null)
+        {
+            foreach (var f in VerifiedFaqs)
+            {
+                if (f == null) continue;
+                f.Question = NormalizeInstitutionalTerminology(f.Question);
+                f.AnswerMarkdown = NormalizeInstitutionalTerminology(f.AnswerMarkdown);
+                f.LegalBasis = NormalizeInstitutionalTerminology(f.LegalBasis);
+            }
+        }
+        if (ActiveCalendarAlerts?.Alerts != null)
+        {
+            foreach (var a in ActiveCalendarAlerts.Alerts)
+            {
+                if (a == null) continue;
+                a.Title = NormalizeInstitutionalTerminology(a.Title);
+                a.EbysDraftText = NormalizeInstitutionalTerminology(a.EbysDraftText);
+            }
         }
     }
 
@@ -220,12 +276,13 @@ public sealed class KnowledgeBaseService
             lock (_syncLock)
             {
                 VerifiedFaqs = items;
+                NormalizeOperationalDataLocked();
                 RebuildFaqTokenIndexLocked();
                 try
                 {
                     var dst = Path.Combine(_settings.AppDataDir, "verified_faq_cache.json");
                     var tmp = dst + ".tmp";
-                    File.WriteAllText(tmp, json, new UTF8Encoding(false));
+                    File.WriteAllText(tmp, JsonSerializer.Serialize(VerifiedFaqs, JsonOpts), new UTF8Encoding(false));
                     File.Move(tmp, dst, overwrite: true);
                 }
                 catch { }
@@ -245,11 +302,12 @@ public sealed class KnowledgeBaseService
             lock (_syncLock)
             {
                 Calendar = cal;
+                NormalizeOperationalDataLocked();
                 try
                 {
                     var dst = Path.Combine(_settings.AppDataDir, "takvim_2026_2027.json");
                     var tmp = dst + ".tmp";
-                    File.WriteAllText(tmp, json, new UTF8Encoding(false));
+                    File.WriteAllText(tmp, JsonSerializer.Serialize(Calendar, JsonOpts), new UTF8Encoding(false));
                     File.Move(tmp, dst, overwrite: true);
                 }
                 catch { }
@@ -274,11 +332,12 @@ public sealed class KnowledgeBaseService
             lock (_syncLock)
             {
                 ActiveCalendarAlerts = payload;
+                NormalizeOperationalDataLocked();
                 try
                 {
                     var dst = Path.Combine(_settings.AppDataDir, "aktif_takvim_uyarilari.json");
                     var tmp = dst + ".tmp";
-                    File.WriteAllText(tmp, JsonSerializer.Serialize(payload, JsonOpts), new UTF8Encoding(false));
+                    File.WriteAllText(tmp, JsonSerializer.Serialize(ActiveCalendarAlerts, JsonOpts), new UTF8Encoding(false));
                     File.Move(tmp, dst, overwrite: true);
                 }
                 catch { }

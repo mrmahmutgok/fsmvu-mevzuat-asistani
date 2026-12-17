@@ -26,7 +26,6 @@ DefaultDirName={autopf}\FSMVU Mevzuat Asistani
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.17763
@@ -102,7 +101,26 @@ begin
   Result := not IsWebView2Installed();
 end;
 
+function CmdLineHasSwitch(const Name: String): Boolean;
+var
+  I: Integer;
+  P, Target1, Target2: String;
+begin
+  Result := False;
+  Target1 := '/' + Uppercase(Name);
+  Target2 := '-' + Uppercase(Name);
+  for I := 1 to ParamCount do
+  begin
+    P := Uppercase(ParamStr(I));
+    if (P = Target1) or (P = Target2) or (Pos(Target1 + '=', P) = 1) or (Pos(Target2 + '=', P) = 1) then
+    begin
+      Result := True;
+      Exit;
+    end;
+  end;
+end;
+
 function ShouldAutoRelaunch(): Boolean;
 begin
-  Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
+  Result := CmdLineHasSwitch('AUTOUPDATE') or (ExpandConstant('{param:RELAUNCH|0}') = '1');
 end;

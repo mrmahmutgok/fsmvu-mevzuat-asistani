@@ -102,12 +102,12 @@ public sealed class KvkkMaskingService
         @"(?m)^([ \t]*(?:Ad[ıi]?[ \t]+Soyad[ıi]?|Öğrenci[ \t]+Ad[ıi]?|Ad[ıi]?m|İsmim|Gönderen|Kimden|From|Kime|To|Sayın)[ \t]*[:=\-]?[ \t]+)([A-ZÇĞİÖŞÜa-zçğıöşü]{2,22}(?:[ \t]+[A-ZÇĞİÖŞÜa-zçğıöşü]{2,24}(?:-[A-ZÇĞİÖŞÜa-zçğıöşü]{2,24})?){1,2})(?=[ \t]*(?:$|[,.;:!?\r\n\(\[<]|\d))",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
-    // Inline natural Turkish intro anchor ("Merhaba ben Semanur yıldız 2340022025..." or 3-word "Adım Furkan Emir Mutlu") — strictly [ \t]+
+    // Inline natural Turkish intro anchor ("Merhaba ben zeynep kaya 2024000123..." or 3-word "Adım Ali Can Demir") — strictly [ \t]+
     private static readonly Regex NaturalIntroNameRegex = new(
         @"(?i)\b(ben|adım|adim|ismim|öğrenciniz|ogrenciniz)[ \t]*[:=\-]?[ \t]+([A-ZÇĞİÖŞÜa-zçğıöşü]{2,22}(?:[ \t]+[A-ZÇĞİÖŞÜa-zçğıöşü]{2,22})?)[ \t]+([A-ZÇĞİÖŞÜa-zçğıöşü]{2,24}(?:-[A-ZÇĞİÖŞÜa-zçğıöşü]{2,24})?)(?=[ \t]*(?:$|[,.;:!?\r\n\(\[<]|\d|(?:çocuk|hukuk|psikoloji|mimarlık|mühendislik|bölüm|program|fakülte|ön|lisans|yüksek|doktora|hazırlık|sınıf|öğrenci|numaralı)))",
         RegexOptions.Compiled);
 
-    // Adjacent student number anchor ("Semanur yıldız 2340022025" or "Mehmet Ali Yılmaz (2024123456)")
+    // Adjacent student number anchor ("zeynep kaya 2024000123" or "Mehmet Ali Yılmaz (2024123456)")
     private static readonly Regex AdjacentStudentIdNameRegex = new(
         @"\b([A-ZÇĞİÖŞÜa-zçğıöşü]{2,22}(?:[ \t]+[A-ZÇĞİÖŞÜa-zçğıöşü]{2,22})?)[ \t]+([A-ZÇĞİÖŞÜa-zçğıöşü]{2,24}(?:-[A-ZÇĞİÖŞÜa-zçğıöşü]{2,24})?)(?=[ \t]*[\(\-–:=]?[ \t]*(?:\[OGRENCI_NO(?:_\d+)?\]|\[TC_KIMLIK(?:_\d+)?\]|(?:1[0-9]|2[0-9])\d{7,8}))",
         RegexOptions.Compiled);
@@ -652,7 +652,7 @@ public sealed class KvkkMaskingService
             return Register("BELGE_NO", rawVal);
         });
 
-        // 8. 9-10 digit FSMVÜ Student Numbers (e.g. 2340022025, 2024123456)
+        // 8. 9-10 digit FSMVÜ Student Numbers (e.g. 2024000123, 2024123456)
         text = StudentNoRegex.Replace(text, m =>
         {
             var num = m.Groups[1].Value;
@@ -679,7 +679,7 @@ public sealed class KvkkMaskingService
             return prefix + Register("AD_SOYAD", candidate);
         });
 
-        // 11. Layer-2B: Natural Turkish intro ("Merhaba ben Semanur yıldız 2340022025...")
+        // 11. Layer-2B: Natural Turkish intro ("Merhaba ben zeynep kaya 2024000123...")
         text = NaturalIntroNameRegex.Replace(text, m =>
         {
             var anchor = m.Groups[1].Value;

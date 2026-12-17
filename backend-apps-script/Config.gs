@@ -117,7 +117,7 @@ function normalizeTr(text) {
 }
 
 /**
- * Returns true if an external announcement/gazette record is relevant to Student Affairs (ÖİDB).
+ * Returns true if an external announcement/gazette record is relevant to Student Affairs (Öğrenci İşleri Direktörlüğü).
  */
 function isHigherEdRelevant(title, summary, sourceBoard) {
   const hay = normalizeTr(title + ' ' + summary);

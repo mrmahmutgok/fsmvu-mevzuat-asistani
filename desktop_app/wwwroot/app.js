@@ -2,19 +2,6 @@
 'use strict';
 
 (function () {
-  const TAB_TITLES = {
-    asistan: 'Yapay Zekâ Asistanı',
-    eposta: 'Kurumsal E-Posta Merkezi',
-    hesaplayicilar: 'ÖİDB Resmî Hesaplayıcılar',
-    duyurular: 'Güncel Duyurular',
-    kutuphane: 'Mevzuat Kütüphanesi',
-    takvim: '2026–2027 Akademik Takvim',
-    kaynaklar: 'Ortak Drive ve Kaynak Yönetimi',
-    kvkk: 'KVKK Metin Maskeleyici',
-    ayarlar: 'Ayarlar ve Kurumsal İmza'
-  };
-
-  // 4 focused 2x2 starter cards per audience (reduced noise)
   const STARTER_PROMPTS = {
     personel: [
       'Azami süresini dolduran öğrenciye verilecek 1. ve 2. ek sınav şartları nelerdir?',
@@ -30,7 +17,6 @@
     ]
   };
 
-  // Library 5 main grouped pills (remaining sub-categories go to 'Diğer Kategoriler' dropdown)
   const LIB_MAIN_GROUPS = [
     { id: 'Tümü', label: 'Tümü', match: () => true },
     { id: 'Yönetmelikler', label: 'Yönetmelikler', match: (c) => /yönetmelik/i.test(c) && !/yök|kanun/i.test(c) },
@@ -45,13 +31,15 @@
     importFilesDialog: 300000,
     importFolderDialog: 300000,
     saveMailAttachment: 300000,
+    saveAllMailAttachments: 300000,
     saveIcsFile: 300000,
     pickSignatureImage: 300000
   };
 
   const STORAGE_SESSIONS_KEY = 'fsmvu_chat_sessions_v4';
-  const STORAGE_DARK_KEY = 'fsmvu_dark_mode';
+  const STORAGE_THEME_KEY = 'fsmvu_theme_mode';
   const STORAGE_PERF_KEY = 'fsmvu_perf_mode';
+  const STORAGE_PERF_EXPLICIT_KEY = 'fsmvu_perf_explicit';
   const STORAGE_RAIL_KEY = 'fsmvu_sidebar_collapsed';
 
   const PRIVACY_PLACEHOLDER_RX = /^(?:AD_SOYAD|TC_KIMLIK|KIMLIK_NO|YABANCI_KIMLIK|OGRENCI_NO|TELEFON|EPOSTA|IBAN|SAGLIK_VERISI|BELGE_NO|BARKOD|ADRES|KART_NO|PASAPORT|DOGUM_TARIHI|SIFRE|OZEL_VERI|TARIH)(?:_\d+)?$/i;
@@ -67,6 +55,8 @@
     chatHistory: [],
     pendingImageBase64: null,
     pendingImageMime: 'image/png',
+    pendingDocBase64: null,
+    pendingDocName: '',
     lastQueryForHighlight: '',
     drawerCurrentDocId: '',
     drawerCurrentUrl: '',
@@ -76,9 +66,12 @@
     mailFolder: 'inbox',
     mailCategory: 'Tümü',
     mailMessages: [],
+    mailNeedsRefresh: false,
     selectedMailUid: '',
     selectedMailObj: null,
     activeLockedThreadHash: '',
+    mailForceLightPaper: false,
+    mailLockWarning: '',
     draftModalContext: null,
     // Filters
     annBoard: 'Tümü',
@@ -89,14 +82,16 @@
     pendingUpdate: null,
     kvkkLastVault: {},
     privacyBlur: false,
+    themeMode: 'system',
+    systemPrefersDark: false,
     darkMode: false,
     perfMode: 'standard',
     sidebarCollapsed: false,
     rightRailHidden: false,
+    calcsInitialized: false,
     // Signature studio state
     sigUseImage: false,
     sigImageFileName: '',
-    // Dirty-form guards to protect unsaved edits from background sync broadcasts
     settingsDirty: false,
     sigDirty: false
   };
@@ -150,21 +145,40 @@
 
       if (msg.type === 'navigateTab' && msg.tab) {
         switchTab(msg.tab);
+      } else if (msg.type === 'systemThemeChanged') {
+        if (typeof msg.systemPrefersDark === 'boolean') state.systemPrefersDark = msg.systemPrefersDark;
+        if (state.themeMode === 'system') applyThemeModeUi('system', typeof msg.darkMode === 'boolean' ? msg.darkMode : undefined);
       } else if (msg.type === 'windowStateChanged') {
         const useEl = byId('winMaxIcon')?.querySelector('use');
-        if (useEl) useEl.setAttribute('href', msg.maximized ? '#ic-restore' : '#ic-square');
+        if (useEl) useEl.setAttribute('href', (msg.isMaximized || msg.maximized) ? '#ic-restore' : '#ic-square');
       } else if (msg.type === 'announcementsUpdated' || msg.type === 'sharedDriveSynced') {
         if (msg.bootstrap) applyBootstrap(msg.bootstrap, false);
         if (msg.message) showToast(msg.message);
       } else if (msg.type === 'mailLiveDelta') {
         showToast(msg.message || 'Yeni @fsm.edu.tr e-postası geldi.');
         if (state.activeTab === 'eposta') {
+          state.mailNeedsRefresh = false;
           loadMailFolder(state.mailFolder, false);
         } else {
+          state.mailNeedsRefresh = true;
           refreshUnreadBadgeSilently(msg.addedCount || msg.newCount || 1);
+        }
+      } else if (msg.type === 'hostShortcut') {
+        if (msg.shortcut === 'togglePrivacy') {
+          togglePrivacyBlur();
+        } else if (msg.shortcut === 'escape') {
+          if (state.privacyBlur) togglePrivacyBlur();
+          closeAllFloatingPopovers();
+          closeAllModals();
         }
       } else if (msg.type === 'updateAvailable' && msg.update) {
         showUpdateBanner(msg.update);
+      } else if (msg.type === 'focusUpdateBanner') {
+        const b = byId('updateBanner');
+        if (b && state.pendingUpdate) {
+          b.style.display = 'flex';
+          byId('updateInstallNowBtn')?.focus();
+        }
       } else if (msg.type === 'updateProgress') {
         updateProgressUi(msg.percent, msg.downloadedMb, msg.totalMb, msg.status);
       }
@@ -172,7 +186,7 @@
   }
 
   // =========================================================================
-  // Initialization & Balanced Glass Performance Engine (No False Auto-Lite)
+  // Initialization & Native Windows System Theme Sync
   // =========================================================================
   async function init() {
     bindHostEvents();
@@ -183,9 +197,19 @@
     renderKvkkVaultFields();
     updateYatayFieldVisibility();
     renderStudentContextChips();
-
-    // Auto-hide right rail only on narrow screens (<1320px)
     applyRightRailUi(window.innerWidth < 1320);
+
+    // Live OS prefers-color-scheme listener for instant system theme sync
+    if (window.matchMedia) {
+      const mq = window.matchMedia('(prefers-color-scheme: dark)');
+      state.systemPrefersDark = !!mq.matches;
+      const onMediaChange = (e) => {
+        state.systemPrefersDark = !!e.matches;
+        if (state.themeMode === 'system') applyThemeModeUi('system', state.systemPrefersDark);
+      };
+      if (typeof mq.addEventListener === 'function') mq.addEventListener('change', onMediaChange);
+      else if (typeof mq.addListener === 'function') mq.addListener(onMediaChange);
+    }
 
     window.addEventListener('beforeunload', () => {
       releaseActiveMailLock();
@@ -194,6 +218,12 @@
     try {
       const data = await invokeHost('bootstrap');
       applyBootstrap(data, true);
+      // Pre-populate live calculators with default values immediately
+      runAllCalculatorsSilently();
+      // Pre-warm inbox & sync sidebar unread badge using exact same filtered scope (zero 942 -> 19 jump!)
+      if (data?.settings?.oAuthConnected) {
+        loadMailFolder('inbox', false, true);
+      }
     } catch (err) {
       showToast('Başlatma hatası: ' + err.message, true);
     }
@@ -201,45 +231,73 @@
 
   function initLocalUiPrefs() {
     try {
-      const savedDark = localStorage.getItem(STORAGE_DARK_KEY) === '1';
-      applyDarkModeUi(savedDark);
+      const mediaDark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      state.systemPrefersDark = mediaDark;
+      const savedTheme = localStorage.getItem(STORAGE_THEME_KEY) || 'system';
+      applyThemeModeUi(savedTheme);
 
       const savedRail = localStorage.getItem(STORAGE_RAIL_KEY) === '1';
       applySidebarCollapsedUi(savedRail);
 
-      const savedPerf = localStorage.getItem(STORAGE_PERF_KEY) || 'standard';
-      applyPerfModeUi(savedPerf);
+      const perfExplicit = localStorage.getItem(STORAGE_PERF_EXPLICIT_KEY) === '1';
+      const savedPerf = perfExplicit ? (localStorage.getItem(STORAGE_PERF_KEY) || 'standard') : 'standard';
+      applyPerfModeUi(savedPerf, perfExplicit);
     } catch {}
   }
 
-  function resolveEffectivePerf(mode) {
-    if (mode === 'lite') return 'lite';
-    if (mode === 'standard' || mode === 'full') return 'standard';
-    try {
-      const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const veryLowCores = typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 2;
-      if (reduced || veryLowCores) return 'lite';
-    } catch {}
-    return 'standard';
-  }
+  function applyThemeModeUi(mode, overrideEffectiveDark) {
+    const valid = ['system', 'light', 'dark'].includes(mode) ? mode : 'system';
+    state.themeMode = valid;
+    const sysDark = typeof overrideEffectiveDark === 'boolean'
+      ? overrideEffectiveDark
+      : state.systemPrefersDark;
+    const isDark = valid === 'dark' ? true : (valid === 'light' ? false : !!sysDark);
 
-  function applyPerfModeUi(mode) {
-    const normalized = mode === 'full' ? 'standard' : (['standard', 'auto', 'lite'].includes(mode) ? mode : 'standard');
-    state.perfMode = normalized;
-    const effective = resolveEffectivePerf(normalized);
-    document.documentElement.setAttribute('data-perf', effective);
-    try { localStorage.setItem(STORAGE_PERF_KEY, normalized); } catch {}
+    state.darkMode = isDark;
+    document.documentElement.classList.remove('dark-mode-init');
+    document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+    document.documentElement.style.backgroundColor = isDark ? '#0A1318' : '#F4F7FA';
+    document.body.classList.toggle('dark-mode', isDark);
+    try { localStorage.setItem(STORAGE_THEME_KEY, valid); } catch {}
 
-    const btn = byId('topPerfModeBtn');
-    const lbl = byId('topPerfModeLbl');
-    if (btn) {
-      btn.classList.toggle('active', effective === 'lite');
-      btn.title = effective === 'lite'
-        ? 'Hafif Performans Modu Aktif (Dengeli Cam için tıklayın)'
-        : 'Dengeli Cam Modu Aktif (Hafif Performans Modu için tıklayın)';
+    const dmBtn = byId('topDarkModeBtn');
+    const dmLbl = byId('topDarkModeLbl');
+    const iconUse = byId('topDarkModeIcon')?.querySelector('use');
+    if (iconUse) iconUse.setAttribute('href', valid === 'system' ? '#ic-monitor' : (valid === 'dark' ? '#ic-moon' : '#ic-sun'));
+    if (dmLbl) dmLbl.textContent = valid === 'system' ? 'Sistem' : (valid === 'dark' ? 'Koyu' : 'Açık');
+    if (dmBtn) {
+      dmBtn.classList.toggle('active', valid !== 'system');
+      dmBtn.title = `Tema: ${valid === 'system' ? 'Sistemle Aynı (Otomatik)' : valid === 'dark' ? 'Koyu Mod' : 'Açık Mod'} — Değiştirmek için tıklayın`;
     }
-    if (lbl) lbl.textContent = effective === 'lite' ? 'Hafif' : 'Cam';
 
+    document.querySelectorAll('#themePickerGrid .theme-opt-card').forEach((card) => {
+      const isAct = card.dataset.themeOpt === valid;
+      card.classList.toggle('active', isAct);
+      card.setAttribute('aria-checked', isAct ? 'true' : 'false');
+    });
+
+    if (state.selectedMailObj && state.selectedMailObj.htmlBody) {
+      const mFrame = byId('mailHtmlPreviewFrame');
+      if (mFrame) mFrame.srcdoc = wrapMailHtmlWithCsp(state.selectedMailObj.htmlBody);
+      const surfBtn = byId('mailSurfaceToggleBtn');
+      if (surfBtn) surfBtn.style.display = isDark ? 'inline-flex' : 'none';
+    }
+    if (state.drawerCurrentAnnItem && byId('docDrawerBackdrop')?.classList.contains('open')) {
+      const aFrame = byId('drawerAnnFrame');
+      if (aFrame && aFrame.style.display !== 'none') {
+        aFrame.srcdoc = wrapAnnouncementHtmlSandboxed(state.drawerCurrentAnnItem);
+      }
+    }
+  }
+
+  function applyPerfModeUi(mode, isExplicit = false) {
+    const normalized = mode === 'lite' ? 'lite' : 'standard';
+    state.perfMode = normalized;
+    document.documentElement.setAttribute('data-perf', normalized);
+    try {
+      localStorage.setItem(STORAGE_PERF_KEY, normalized);
+      if (isExplicit) localStorage.setItem(STORAGE_PERF_EXPLICIT_KEY, '1');
+    } catch {}
     const sel = byId('setPerfMode');
     if (sel && !state.settingsDirty) sel.value = normalized;
   }
@@ -258,46 +316,26 @@
     const rail = byId('chatRail');
     if (rail) rail.classList.toggle('hidden-rail', state.rightRailHidden);
     const btn = byId('chatRailToggleBtn');
+    const lbl = byId('chatRailToggleLbl');
     if (btn) {
       btn.classList.toggle('active', !state.rightRailHidden);
-      btn.title = state.rightRailHidden ? 'Takvim ve duyuru panelini göster' : 'Takvim ve duyuru panelini gizle';
+      btn.title = state.rightRailHidden ? 'Güncel Özet panelini göster' : 'Güncel Özet panelini gizle';
     }
-  }
-
-  function applyDarkModeUi(isDark) {
-    state.darkMode = !!isDark;
-    document.documentElement.classList.remove('dark-mode-init');
-    document.body.classList.toggle('dark-mode', state.darkMode);
-    try { localStorage.setItem(STORAGE_DARK_KEY, state.darkMode ? '1' : '0'); } catch {}
-
-    const dmBtn = byId('topDarkModeBtn');
-    const dmLbl = byId('topDarkModeLbl');
-    const iconUse = byId('topDarkModeIcon')?.querySelector('use');
-    if (iconUse) iconUse.setAttribute('href', state.darkMode ? '#ic-sun' : '#ic-moon');
-    if (dmLbl) dmLbl.textContent = state.darkMode ? 'Açık' : 'Koyu';
-    if (dmBtn) {
-      dmBtn.classList.toggle('active', state.darkMode);
-      dmBtn.title = state.darkMode ? 'Açık Temaya Geç' : 'Koyu Temaya Geç';
-    }
-
-    if (state.selectedMailObj && state.selectedMailObj.htmlBody) {
-      const mFrame = byId('mailHtmlPreviewFrame');
-      if (mFrame) mFrame.srcdoc = wrapMailHtmlWithCsp(state.selectedMailObj.htmlBody);
-    }
-    if (state.drawerCurrentAnnItem && byId('docDrawerBackdrop')?.classList.contains('open')) {
-      const aFrame = byId('drawerAnnFrame');
-      if (aFrame && aFrame.style.display !== 'none') {
-        aFrame.srcdoc = wrapAnnouncementHtmlSandboxed(state.drawerCurrentAnnItem);
-      }
-    }
+    if (lbl) lbl.textContent = state.rightRailHidden ? 'Güncel Özet' : 'Özeti Gizle';
   }
 
   function applyBootstrap(data, forceFormSync = false) {
     state.bootstrap = data;
     const s = data.settings || {};
 
-    applyDarkModeUi(!!s.darkMode);
-    if (typeof s.perfMode === 'string' && s.perfMode) applyPerfModeUi(s.perfMode);
+    if (typeof s.systemPrefersDark === 'boolean') {
+      state.systemPrefersDark = s.systemPrefersDark;
+    }
+    const mode = ['system', 'light', 'dark'].includes(s.themeMode) ? s.themeMode : 'system';
+    const effectiveDark = mode === 'dark' ? true : (mode === 'light' ? false : !!state.systemPrefersDark);
+    applyThemeModeUi(mode, effectiveDark);
+
+    applyPerfModeUi(s.perfMode === 'lite' ? 'lite' : 'standard', s.perfMode === 'lite');
     if (typeof s.sidebarCollapsed === 'boolean') applySidebarCollapsedUi(s.sidebarCollapsed);
 
     const hideSysEl = byId('mailHideSystemToggle');
@@ -307,7 +345,7 @@
 
     setText('navDocCount', data.stats?.totalDocs ?? 67);
     setText('navAnnCount', data.stats?.announcementCount ?? 0);
-    setText('sidebarVersion', `v${data.appVersion || '1.0.0'} · Öğrenci İşleri Büro Görevlisi`);
+    setText('sidebarVersion', `v${data.appVersion || '1.0.0'} · FSMVÜ Öğrenci İşleri`);
     setText(
       'aboutBuildInfo',
       `Sürüm: ${data.appVersion || '1.0.0'} · Derleme: ${data.buildTimestampFormatted || ''} · @fsm.edu.tr Ortak Drive ve Gmail Taslak Entegrasyonu`
@@ -316,7 +354,8 @@
     const onboard = byId('onboardingSignInBanner');
     if (onboard) onboard.style.display = s.oAuthConnected ? 'none' : 'flex';
 
-    updateEngineStatusUi(s, data.quota);
+    updateSidebarProfileCard(s);
+    updateSettingsCorporateStatus(s);
     renderQuotaStrip(s, data.quota);
     renderRightRail();
     renderAnnouncementsView();
@@ -328,35 +367,73 @@
     renderHistorySelect();
   }
 
+  function getInitialsTr(fullName, email) {
+    const clean = String(fullName || '').trim();
+    if (clean) {
+      const parts = clean.split(/\s+/).filter(Boolean);
+      if (parts.length >= 2) return (parts[0][0] + parts[parts.length - 1][0]).toLocaleUpperCase('tr-TR');
+      return clean.slice(0, 2).toLocaleUpperCase('tr-TR');
+    }
+    if (email && email.includes('@')) return email.slice(0, 2).toLocaleUpperCase('tr-TR');
+    return 'Öİ';
+  }
+
+  function updateSidebarProfileCard(s) {
+    const connected = !!s.oAuthConnected;
+    const dot = byId('sidebarProfileDot');
+    if (dot) dot.classList.toggle('offline', !connected);
+
+    if (connected) {
+      const name = s.oAuthUserName || s.staffSignature?.fullName || s.oAuthUserEmail || 'Kurumsal Personel';
+      setText('sidebarProfileInitials', getInitialsTr(name, s.oAuthUserEmail));
+      setText('sidebarProfileName', name);
+      setText('sidebarProfileEmail', `${s.oAuthUserEmail || ''} · Çevrimiçi`);
+    } else {
+      setText('sidebarProfileInitials', 'Öİ');
+      setText('sidebarProfileName', '@fsm.edu.tr ile Giriş Yap');
+      setText('sidebarProfileEmail', 'Kurumsal oturum kapalı');
+    }
+  }
+
+  function updateSettingsCorporateStatus(s) {
+    const connected = !!s.oAuthConnected;
+    setText('setCorpAccountStatus', connected ? `${s.oAuthUserEmail} (Bağlı)` : 'Bağlı Değil');
+    setText('setCorpSyncStatus', s.sharedDriveLastSyncAt || (connected ? 'Hazır' : 'Oturum bekleniyor'));
+    const syncBtn = byId('setQuickSyncDriveBtn');
+    const authBtn = byId('setQuickOAuthBtn');
+    if (syncBtn) syncBtn.style.display = connected ? 'inline-flex' : 'none';
+    if (authBtn) authBtn.style.display = connected ? 'none' : 'inline-flex';
+  }
+
   function closeAllFloatingPopovers() {
-    const ctx = byId('studentCtxBar');
-    if (ctx) ctx.style.display = 'none';
-    const qPop = byId('quotaPopover');
-    if (qPop) qPop.style.display = 'none';
-    const mMenu = byId('mailMoreMenu');
-    if (mMenu) mMenu.style.display = 'none';
+    ['studentCtxBar', 'quotaPopover', 'kvkkPreviewPopover', 'mailMoreMenu'].forEach((id) => {
+      const el = byId(id);
+      if (el) el.style.display = 'none';
+    });
     byId('mailMoreMenuBtn')?.setAttribute('aria-expanded', 'false');
   }
 
   function bindAllEvents() {
-    // Global click-outside dismissal for popovers & dropdowns
     document.addEventListener('click', (e) => {
       if (!e.target.closest('#studentCtxBar, #ctxToggleBtn')) {
-        const ctx = byId('studentCtxBar');
-        if (ctx) ctx.style.display = 'none';
+        const el = byId('studentCtxBar');
+        if (el) el.style.display = 'none';
       }
       if (!e.target.closest('#quotaPopover, #quotaCompactBtn')) {
-        const qPop = byId('quotaPopover');
-        if (qPop) qPop.style.display = 'none';
+        const el = byId('quotaPopover');
+        if (el) el.style.display = 'none';
+      }
+      if (!e.target.closest('#kvkkPreviewPopover, #chatMaskInputBtn')) {
+        const el = byId('kvkkPreviewPopover');
+        if (el) el.style.display = 'none';
       }
       if (!e.target.closest('#mailMoreMenu, #mailMoreMenuBtn')) {
-        const mMenu = byId('mailMoreMenu');
-        if (mMenu) mMenu.style.display = 'none';
+        const el = byId('mailMoreMenu');
+        if (el) el.style.display = 'none';
         byId('mailMoreMenuBtn')?.setAttribute('aria-expanded', 'false');
       }
     });
 
-    // Global keyboard shortcuts
     document.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -388,7 +465,7 @@
         if (item.type && item.type.startsWith('image/')) {
           e.preventDefault();
           const file = item.getAsFile();
-          if (file) attachLocalOcrImage(file);
+          if (file) attachChatFile(file);
           return;
         }
       }
@@ -416,7 +493,6 @@
       try { await invokeHost('saveSettings', { sidebarCollapsed: state.sidebarCollapsed }); } catch {}
     });
     byId('chatRailToggleBtn')?.addEventListener('click', () => applyRightRailUi(!state.rightRailHidden));
-    byId('chatRailCloseBtn')?.addEventListener('click', () => applyRightRailUi(true));
 
     document.querySelectorAll('.side-nav-btn[data-tab]').forEach((btn) => {
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
@@ -425,17 +501,21 @@
       btn.addEventListener('click', () => switchTab(btn.dataset.goto));
     });
 
-    byId('sideOpenFsmMailBtn')?.addEventListener('click', () => invokeHost('openUrl', { url: 'https://mail.google.com/' }).catch(() => {}));
-    byId('sideOpenNotebookBtn')?.addEventListener('click', () => {
-      const nbUrl = state.bootstrap?.settings?.notebookUrl || 'https://notebooklm.google.com/';
-      invokeHost('openUrl', { url: nbUrl }).catch(() => {});
+    const openProfileAction = () => {
+      if (state.bootstrap?.settings?.oAuthConnected) switchTab('ayarlar');
+      else handleOAuthSignIn();
+    };
+    byId('sidebarProfileCard')?.addEventListener('click', openProfileAction);
+    byId('sidebarProfileCard')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openProfileAction();
+      }
     });
-    byId('sidebarEngineCard')?.addEventListener('click', () => switchTab('ayarlar'));
     byId('onboardingSignInBtn')?.addEventListener('click', handleOAuthSignIn);
 
-    // Topbar controls
-    byId('topDarkModeBtn')?.addEventListener('click', toggleDarkMode);
-    byId('topPerfModeBtn')?.addEventListener('click', togglePerfModeQuick);
+    // Topbar controls (Theme cycle + Privacy Shield)
+    byId('topDarkModeBtn')?.addEventListener('click', cycleThemeMode);
     byId('topPrivacyToggleBtn')?.addEventListener('click', togglePrivacyBlur);
     byId('privacyShieldDismissBtn')?.addEventListener('click', togglePrivacyBlur);
     byId('privacyShieldOverlay')?.addEventListener('click', (e) => {
@@ -467,7 +547,7 @@
       });
     });
 
-    // Progressive Disclosure: Student Context Popover & Active Chips
+    // Context Popover & Active Chips
     byId('ctxToggleBtn')?.addEventListener('click', () => {
       const pop = byId('studentCtxBar');
       if (!pop) return;
@@ -490,7 +570,7 @@
       showToast('Öğrenci bağlam filtreleri sıfırlandı.');
     });
 
-    // Progressive Disclosure: Compact Quota Popover
+    // Compact Quota Popover
     byId('quotaCompactBtn')?.addEventListener('click', () => {
       const pop = byId('quotaPopover');
       if (!pop) return;
@@ -502,7 +582,38 @@
       if (byId('quotaPopover')) byId('quotaPopover').style.display = 'none';
     });
 
-    // Chat form, auto-resize, paste screenshot (offline OCR), pre-mask
+    // KVKK Auto-Mask Preview Popover (Non-destructive preview!)
+    byId('chatMaskInputBtn')?.addEventListener('click', async () => {
+      const pop = byId('kvkkPreviewPopover');
+      const bodyEl = byId('kvkkPreviewPopBody');
+      if (!pop || !bodyEl) return;
+      const isOpen = pop.style.display !== 'none';
+      if (isOpen) { pop.style.display = 'none'; return; }
+
+      closeAllFloatingPopovers();
+      const txt = (byId('chatInput')?.value || '').trim();
+      if (!txt) {
+        bodyEl.textContent = 'Mesaj kutusuna öğrenci verisi içeren metin yazdığınızda buluta gönderilmeden önce yerelde nasıl gizlendiğini buradan önizleyebilirsiniz.';
+        pop.style.display = 'block';
+        return;
+      }
+      bodyEl.textContent = 'Yerel KVKK gizleme önizlemesi hazırlanıyor...';
+      pop.style.display = 'block';
+      try {
+        const res = await invokeHost('kvkkMask', { text: txt, useLegacyXxxxx: false, ephemeral: true });
+        const count = res.maskedItemCount || 0;
+        bodyEl.textContent = count > 0
+          ? `${count} kişisel veri tespit edilip gizlendi:\n\n${res.maskedText}`
+          : `Kişisel veri tespit edilmedi. Metin güvenle gönderime hazır:\n\n${txt}`;
+      } catch (err) {
+        bodyEl.textContent = 'Önizleme alınamadı: ' + err.message;
+      }
+    });
+    byId('kvkkPreviewCloseBtn')?.addEventListener('click', () => {
+      if (byId('kvkkPreviewPopover')) byId('kvkkPreviewPopover').style.display = 'none';
+    });
+
+    // Chat form, auto-resize, paste screenshot, document/image picker
     const chatInput = byId('chatInput');
     byId('chatForm')?.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -522,7 +633,7 @@
         if (item.type && item.type.startsWith('image/')) {
           e.preventDefault();
           const file = item.getAsFile();
-          if (file) attachLocalOcrImage(file);
+          if (file) attachChatFile(file);
           return;
         }
       }
@@ -530,27 +641,14 @@
     byId('attachImgBtn')?.addEventListener('click', () => byId('attachImgInput')?.click());
     byId('attachImgInput')?.addEventListener('change', (e) => {
       const file = e.target.files?.[0];
-      if (file) attachLocalOcrImage(file);
+      if (file) attachChatFile(file);
       e.target.value = '';
     });
-    byId('removeAttachedImgBtn')?.addEventListener('click', clearAttachedImage);
-    byId('chatMaskInputBtn')?.addEventListener('click', async () => {
-      const txt = chatInput?.value || '';
-      if (!txt.trim()) return showToast('Ön-gizleme için metin yazın.');
-      try {
-        const res = await invokeHost('kvkkMask', { text: txt, useLegacyXxxxx: false });
-        chatInput.value = res.maskedText || txt;
-        autoResizeTextarea(chatInput, 130);
-        showToast(`${res.maskedItemCount || 0} kişisel veri yerelde gizlendi.`);
-      } catch (err) {
-        showToast(err.message, true);
-      }
-    });
-    byId('quotaConnectApiBtn')?.addEventListener('click', () => {
-      closeAllFloatingPopovers();
-      switchTab('ayarlar');
-    });
+    byId('removeAttachedImgBtn')?.addEventListener('click', clearAttachedFile);
+    byId('quotaConnectApiBtn')?.addEventListener('click', () => { closeAllFloatingPopovers(); switchTab('ayarlar'); });
     byId('quotaRealLinkBtn')?.addEventListener('click', () => invokeHost('openUrl', { url: 'https://aistudio.google.com/rate-limit' }).catch(() => {}));
+    byId('settingsQuotaLinkBtn')?.addEventListener('click', () => invokeHost('openUrl', { url: 'https://aistudio.google.com/rate-limit' }).catch(() => {}));
+    byId('mailLockReauthBtn')?.addEventListener('click', handleOAuthSignIn);
 
     // Mail Center (Single Bar + 'Diğer' Dropdown)
     byId('mailMoreMenuBtn')?.addEventListener('click', () => {
@@ -565,7 +663,6 @@
     byId('mailOAuthSignOutBtn')?.addEventListener('click', () => { closeAllFloatingPopovers(); handleOAuthSignOut(); });
     byId('mailRefreshBtn')?.addEventListener('click', () => loadMailFolder(state.mailFolder, true));
     byId('mailSyncDriveBtn')?.addEventListener('click', () => { closeAllFloatingPopovers(); handleSyncSharedDrive(); });
-    byId('mailOpenWebBtn')?.addEventListener('click', () => { closeAllFloatingPopovers(); invokeHost('openUrl', { url: 'https://mail.google.com/' }).catch(() => {}); });
     byId('mailQuickManualBtn')?.addEventListener('click', () => {
       closeAllFloatingPopovers();
       openEmailDraftModal({
@@ -576,6 +673,7 @@
       const checked = !!e.target.checked;
       renderMailCategoryBar();
       renderMailList();
+      syncVisibleUnreadMailCount();
       invokeHost('saveSettings', { hideSystemMailAlerts: checked }).catch(() => {});
     });
     byId('mailSearchInput')?.addEventListener('input', debounce(renderMailList, 120));
@@ -589,25 +687,71 @@
       });
     });
 
-    // Calculators Studio Selector (1 active tool at a time)
+    // Calculators Studio Selector + Reset to Defaults + Live Auto-Calculate on input/change
     document.querySelectorAll('#calcSelectorBar .calc-sel-card').forEach((btn) => {
       btn.addEventListener('click', () => switchCalcTab(btn.dataset.calcTab || 'azami'));
     });
-    byId('calcAzamiBtn')?.addEventListener('click', runCalcAzami);
-    byId('calcBursBtn')?.addEventListener('click', runCalcBurs);
-    byId('calcYatayBtn')?.addEventListener('click', runCalcYatay);
-    byId('calcYokBtn')?.addEventListener('click', runCalcYok);
-    byId('cYgType')?.addEventListener('change', updateYatayFieldVisibility);
+    byId('calcAzamiBtn')?.addEventListener('click', () => {
+      if (byId('cAzNormal')) byId('cAzNormal').value = '4';
+      if (byId('cAzEntry')) byId('cAzEntry').value = '2019';
+      if (byId('cAzPrep')) byId('cAzPrep').value = '1';
+      if (byId('cAzFrozen')) byId('cAzFrozen').value = '0';
+      if (byId('cAzFailed')) byId('cAzFailed').value = '3';
+      runCalcAzami(true);
+      showToast('Azami süre girdileri varsayılanlara sıfırlandı.');
+    });
+    byId('calcBursBtn')?.addEventListener('click', () => {
+      if (byId('cBuType')) byId('cBuType').value = 'OSYM_Tam';
+      if (byId('cBuNormal')) byId('cBuNormal').value = '4';
+      if (byId('cBuCompleted')) byId('cBuCompleted').value = '2';
+      if (byId('cBuPrep')) byId('cBuPrep').value = '1';
+      if (byId('cBuDisc')) byId('cBuDisc').checked = false;
+      if (byId('cBuFrozen')) byId('cBuFrozen').checked = false;
+      if (byId('cBuCap')) byId('cBuCap').checked = false;
+      runCalcBurs(true);
+      showToast('Burs simülatörü girdileri varsayılanlara sıfırlandı.');
+    });
+    byId('calcYatayBtn')?.addEventListener('click', () => {
+      if (byId('cYgType')) byId('cYgType').value = 'EkMadde1';
+      if (byId('cYgTotalSem')) byId('cYgTotalSem').value = '8';
+      if (byId('cYgSem')) byId('cYgSem').value = '3';
+      if (byId('cYgGano')) byId('cYgGano').value = '3,10';
+      if (byId('cYgYks')) byId('cYgYks').value = '365,50';
+      if (byId('cYgBase')) byId('cYgBase').value = '350,20';
+      if (byId('cYgUsedBefore')) byId('cYgUsedBefore').checked = false;
+      if (byId('cYgDisc')) byId('cYgDisc').checked = false;
+      updateYatayFieldVisibility();
+      runCalcYatay(true);
+      showToast('Yatay geçiş girdileri varsayılanlara sıfırlandı.');
+    });
+    byId('calcYokBtn')?.addEventListener('click', () => {
+      if (byId('cYokDir')) byId('cYokDir').value = '4to100';
+      if (byId('cYokVal')) byId('cYokVal').value = '3,00';
+      runCalcYok(true);
+      showToast('Not dönüşümü girdileri varsayılanlara sıfırlandı.');
+    });
+    byId('cYgType')?.addEventListener('change', () => {
+      updateYatayFieldVisibility();
+      runCalcYatay(true);
+    });
 
+    const debouncedCalcRun = {
+      azami: debounce(() => runCalcAzami(true), 180),
+      burs: debounce(() => runCalcBurs(true), 180),
+      yatay: debounce(() => runCalcYatay(true), 180),
+      yok: debounce(() => runCalcYok(true), 180)
+    };
     document.querySelectorAll('.calc-card').forEach((card) => {
+      const kind = card.dataset.calcForm;
+      card.addEventListener('input', () => { if (debouncedCalcRun[kind]) debouncedCalcRun[kind](); });
+      card.addEventListener('change', () => { if (debouncedCalcRun[kind]) debouncedCalcRun[kind](); });
       card.addEventListener('keydown', (e) => {
         if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
         e.preventDefault();
-        const kind = card.dataset.calcForm;
-        if (kind === 'azami') runCalcAzami();
-        else if (kind === 'burs') runCalcBurs();
-        else if (kind === 'yatay') runCalcYatay();
-        else if (kind === 'yok') runCalcYok();
+        if (kind === 'azami') runCalcAzami(false);
+        else if (kind === 'burs') runCalcBurs(false);
+        else if (kind === 'yatay') runCalcYatay(false);
+        else if (kind === 'yok') runCalcYok(false);
       });
     });
 
@@ -616,27 +760,19 @@
     byId('annOpenWebBtn')?.addEventListener('click', () => invokeHost('openUrl', { url: 'https://ogrenci.fsm.edu.tr/' }).catch(() => {}));
     byId('annSearchInput')?.addEventListener('input', debounce(renderAnnouncementsView, 120));
 
-    // Library (5 main pills + 'Diğer Kategoriler' dropdown)
+    // Library
     byId('libSearchInput')?.addEventListener('input', debounce(handleLibrarySearch, 120));
     byId('libOpenFolderBtn')?.addEventListener('click', () => invokeHost('openDataFolder', { which: 'sources' }).catch(() => {}));
     byId('libOtherCatSelect')?.addEventListener('change', (e) => {
       const val = e.target.value || '';
-      if (val) {
-        state.libExactCategory = val;
-        state.libMainGroup = '';
-      } else {
-        state.libExactCategory = '';
-        state.libMainGroup = 'Tümü';
-      }
+      if (val) { state.libExactCategory = val; state.libMainGroup = ''; }
+      else { state.libExactCategory = ''; state.libMainGroup = 'Tümü'; }
       renderLibraryView();
     });
 
-    // Calendar (Single filter strip with period select)
+    // Calendar
     byId('calSearchInput')?.addEventListener('input', debounce(renderCalendarView, 120));
-    byId('calPeriodSelect')?.addEventListener('change', (e) => {
-      state.calPeriod = e.target.value || 'Tümü';
-      renderCalendarView();
-    });
+    byId('calPeriodSelect')?.addEventListener('change', (e) => { state.calPeriod = e.target.value || 'Tümü'; renderCalendarView(); });
     byId('calShowPastToggle')?.addEventListener('change', renderCalendarView);
     byId('calLevelSelect')?.addEventListener('change', renderCalendarView);
     byId('calAudienceSelect')?.addEventListener('change', renderCalendarView);
@@ -651,18 +787,14 @@
         const cat = byId('importCategoryInput')?.value || 'Yönergeler';
         const r = await invokeHost('importFilesDialog', { category: cat });
         if (!r.cancelled) handleImportFeedback(r);
-      } catch (err) {
-        showToast(err.message, true);
-      }
+      } catch (err) { showToast(err.message, true); }
     });
     byId('srcImportFolderBtn')?.addEventListener('click', async () => {
       try {
         const cat = byId('importCategoryInput')?.value || 'Yönergeler';
         const r = await invokeHost('importFolderDialog', { category: cat });
         if (!r.cancelled) handleImportFeedback(r);
-      } catch (err) {
-        showToast(err.message, true);
-      }
+      } catch (err) { showToast(err.message, true); }
     });
     byId('srcImportUrlBtn')?.addEventListener('click', async () => {
       const url = byId('importUrlInput')?.value.trim();
@@ -672,16 +804,14 @@
       try {
         const r = await invokeHost('importFromUrl', { url, category: cat });
         handleImportFeedback(r);
-      } catch (err) {
-        showToast(err.message, true);
-      }
+      } catch (err) { showToast(err.message, true); }
     });
     bindDropZone();
 
     // External KVKK Masker
     byId('kvkkDemoBtn')?.addEventListener('click', () => {
       byId('kvkkInput').value =
-        'Merhaba ben Semanur yıldız 2340022025 Çocuk Gelişimi öğrencisiyim.\n' +
+        'Merhaba ben zeynep kaya 2024000123 Mimarlık öğrencisiyim.\n' +
         'Ahmet YILMAZ\n' +
         'T.C. Kimlik No: 10000000146\n' +
         'Telefon: 0532 123 45 67\n' +
@@ -704,10 +834,7 @@
       const start = inp.selectionStart || 0;
       const end = inp.selectionEnd || 0;
       const selected = inp.value.slice(start, end).trim();
-      if (!selected) {
-        showToast('Önce ham metin kutusunda gizlemek istediğiniz kelimeyi fareyle seçin.', true);
-        return;
-      }
+      if (!selected) return showToast('Önce ham metin kutusunda gizlemek istediğiniz kelimeyi fareyle seçin.', true);
       if (byId('kvkkCustomWordInput')) byId('kvkkCustomWordInput').value = selected;
       runExternalKvkkMask(selected);
     });
@@ -717,20 +844,14 @@
       try {
         await invokeHost('copyText', { text: txt, enforceGuard: false });
         showToast('Güvenli gizlenmiş metin kopyalandı.');
-      } catch (err) {
-        showToast('Kopyalama hatası: ' + err.message, true);
-      }
+      } catch (err) { showToast('Kopyalama hatası: ' + err.message, true); }
     });
     byId('kvkkAskAiBtn')?.addEventListener('click', () => {
       const txt = byId('kvkkOutput')?.value || '';
       if (!txt) return showToast('Önce metni gizleyin.', true);
       switchTab('asistan');
       const inp = byId('chatInput');
-      if (inp) {
-        inp.value = txt;
-        autoResizeTextarea(inp, 130);
-        inp.focus();
-      }
+      if (inp) { inp.value = txt; autoResizeTextarea(inp, 130); inp.focus(); }
     });
     byId('kvkkClearVaultBtn')?.addEventListener('click', async () => {
       try {
@@ -738,9 +859,7 @@
         state.kvkkLastVault = {};
         renderKvkkVaultFields();
         showToast('Geçici bellek temizlendi.');
-      } catch (err) {
-        showToast(err.message, true);
-      }
+      } catch (err) { showToast(err.message, true); }
     });
     byId('kvkkRestoreBtn')?.addEventListener('click', runExternalKvkkRestore);
     byId('kvkkCopyRestoredBtn')?.addEventListener('click', async () => {
@@ -750,19 +869,23 @@
         const res = await invokeHost('copyText', { text: txt, enforceGuard: true });
         if (res.blocked) showToast(res.message, true);
         else showToast('Gerçek verilerle doldurulmuş metin kopyalandı.');
-      } catch (err) {
-        showToast('Kopyalama hatası: ' + err.message, true);
-      }
+      } catch (err) { showToast('Kopyalama hatası: ' + err.message, true); }
     });
 
-    // Settings & Visual Corporate Signature Studio
+    // Settings: 3-way Visual Theme Picker + Quick Corporate Actions + Signature Studio
+    document.querySelectorAll('#themePickerGrid .theme-opt-card').forEach((card) => {
+      card.addEventListener('click', () => selectThemeMode(card.dataset.themeOpt || 'system'));
+    });
+    byId('setQuickSyncDriveBtn')?.addEventListener('click', handleSyncSharedDrive);
+    byId('setQuickOAuthBtn')?.addEventListener('click', handleOAuthSignIn);
+
     const markSettingsDirty = () => { state.settingsDirty = true; };
     ['setPerfMode', 'setAiProvider', 'setGeminiPreset', 'setFallbackGeminiPreset', 'setApiKeyInput', 'setAutoSyncAnn', 'setAutoCheckUpdates', 'setMinimizeToTray'].forEach((id) => {
       byId(id)?.addEventListener('change', markSettingsDirty);
       byId(id)?.addEventListener('input', markSettingsDirty);
     });
 
-    byId('setPerfMode')?.addEventListener('change', (e) => applyPerfModeUi(e.target.value));
+    byId('setPerfMode')?.addEventListener('change', (e) => applyPerfModeUi(e.target.value, true));
     byId('setAiProvider')?.addEventListener('change', toggleProviderSettingsVisibility);
     byId('openAiStudioBtn')?.addEventListener('click', () => invokeHost('openUrl', { url: 'https://aistudio.google.com/apikey' }).catch(() => {}));
     byId('clearApiKeyBtn')?.addEventListener('click', async () => {
@@ -771,15 +894,12 @@
         state.settingsDirty = false;
         if (r.bootstrap) applyBootstrap(r.bootstrap, true);
         showToast('Kişisel anahtar temizlendi (varsa Ortak Drive anahtarı aktif kalır).');
-      } catch (err) {
-        showToast(err.message, true);
-      }
+      } catch (err) { showToast(err.message, true); }
     });
     byId('testAiBtn')?.addEventListener('click', handleTestAiConnection);
     byId('saveSettingsBtn')?.addEventListener('click', handleSaveSettings);
     byId('checkUpdatesNowBtn')?.addEventListener('click', handleCheckUpdatesManual);
 
-    // Visual Signature Studio tabs & inputs
     byId('sigModeTemplateBtn')?.addEventListener('click', () => { state.sigDirty = true; setSignatureMode(false); });
     byId('sigModeImageBtn')?.addEventListener('click', () => { state.sigDirty = true; setSignatureMode(true); });
     byId('pickSigImgBtn')?.addEventListener('click', handlePickSignatureImage);
@@ -790,10 +910,8 @@
       refreshCorporateSignaturePreview();
     });
     ['sigProfFullName', 'sigProfTitle', 'sigProfDept', 'sigProfCampus', 'sigProfPhone', 'sigProfExt', 'sigProfEmail'].forEach((id) => {
-      byId(id)?.addEventListener('input', debounce(() => {
-        state.sigDirty = true;
-        refreshCorporateSignaturePreview();
-      }, 180));
+      byId(id)?.addEventListener('input', debounce(() => { state.sigDirty = true; refreshCorporateSignaturePreview(); }, 180));
+      byId(id)?.addEventListener('change', () => { state.sigDirty = true; refreshCorporateSignaturePreview(); });
     });
     byId('saveCorporateSigBtn')?.addEventListener('click', handleSaveCorporateSignature);
 
@@ -819,7 +937,7 @@
     byId('emRegenerateBtn')?.addEventListener('click', regenerateEmailDraftInModal);
     byId('emApplyFillBtn')?.addEventListener('click', applyLocalFillToDraftModal);
     byId('emCopyAllBtn')?.addEventListener('click', copyDraftFromModalGuarded);
-    byId('emSaveGmailDraftBtn')?.addEventListener('click', saveGmailDraftAndOpenWebmail);
+    byId('emSaveGmailDraftBtn')?.addEventListener('click', saveGmailDraftOnly);
 
     byId('transformModalCloseBtn')?.addEventListener('click', closeTransformModal);
     byId('transformModalBackdrop')?.addEventListener('click', (e) => { if (e.target === byId('transformModalBackdrop')) closeTransformModal(); });
@@ -829,9 +947,7 @@
         const res = await invokeHost('copyText', { text: txt, enforceGuard: true });
         if (res.blocked) showToast(res.message, true);
         else showToast('Metin kopyalandı.');
-      } catch (err) {
-        showToast('Kopyalama hatası: ' + err.message, true);
-      }
+      } catch (err) { showToast('Kopyalama hatası: ' + err.message, true); }
     });
     byId('transformModalToDraftBtn')?.addEventListener('click', () => {
       const txt = byId('transformModalText')?.value || '';
@@ -843,19 +959,19 @@
   }
 
   // =========================================================================
-  // Theme, Perf Mode, Privacy Shield & Navigation
+  // Theme Selection, Privacy Shield & Tab Switching
   // =========================================================================
-  async function toggleDarkMode() {
-    applyDarkModeUi(!state.darkMode);
-    try { await invokeHost('saveSettings', { darkMode: state.darkMode }); } catch {}
+  async function selectThemeMode(mode) {
+    const valid = ['system', 'light', 'dark'].includes(mode) ? mode : 'system';
+    applyThemeModeUi(valid);
+    const label = valid === 'system' ? 'Sistemle Aynı (Otomatik)' : (valid === 'dark' ? 'Koyu Mod' : 'Açık Mod');
+    showToast(`Tema güncellendi: ${label}`);
+    try { await invokeHost('saveSettings', { themeMode: valid }); } catch {}
   }
 
-  async function togglePerfModeQuick() {
-    const curEff = resolveEffectivePerf(state.perfMode);
-    const nextMode = curEff === 'lite' ? 'standard' : 'lite';
-    applyPerfModeUi(nextMode);
-    showToast(nextMode === 'lite' ? 'Hafif Performans Modu açıldı.' : 'Dengeli Cam Modu açıldı.');
-    try { await invokeHost('saveSettings', { perfMode: nextMode }); } catch {}
+  function cycleThemeMode() {
+    const next = state.themeMode === 'system' ? 'dark' : (state.themeMode === 'dark' ? 'light' : 'system');
+    selectThemeMode(next);
   }
 
   function togglePrivacyBlur() {
@@ -879,12 +995,13 @@
     const activeSideTab = tab === 'kaynaklar' ? 'kutuphane' : tab;
     document.querySelectorAll('.side-nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === activeSideTab));
     document.querySelectorAll('.view-panel').forEach((p) => p.classList.toggle('active', p.id === `view-${tab}`));
-    setText('topbarHeading', TAB_TITLES[tab] || 'FSMVÜ Mevzuat Asistanı');
-    const chatCtrl = byId('topbarChatControls');
-    if (chatCtrl) chatCtrl.style.display = tab === 'asistan' ? 'flex' : 'none';
 
-    if (tab === 'eposta' && state.bootstrap?.settings?.oAuthConnected && state.mailMessages.length === 0) {
-      loadMailFolder('inbox', false);
+    if (tab === 'eposta' && state.bootstrap?.settings?.oAuthConnected && (state.mailMessages.length === 0 || state.mailNeedsRefresh)) {
+      state.mailNeedsRefresh = false;
+      loadMailFolder(state.mailFolder || 'inbox', false);
+    }
+    if (tab === 'hesaplayicilar' && !state.calcsInitialized) {
+      runAllCalculatorsSilently();
     }
   }
 
@@ -901,7 +1018,7 @@
   }
 
   // =========================================================================
-  // Chat, Local Offline OCR, Context Chips & Clickable Evidence
+  // Chat, Local Document/Image Attachment, Context Chips & Evidence Drawer
   // =========================================================================
   function renderStarterPrompts() {
     const grid = byId('starterPromptGrid');
@@ -911,10 +1028,7 @@
     grid.querySelectorAll('.starter-btn').forEach((btn, idx) => {
       btn.addEventListener('click', () => {
         const inp = byId('chatInput');
-        if (inp) {
-          inp.value = prompts[idx];
-          autoResizeTextarea(inp, 130);
-        }
+        if (inp) { inp.value = prompts[idx]; autoResizeTextarea(inp, 130); }
         sendChatQuestion();
       });
     });
@@ -930,30 +1044,52 @@
     wrap.innerHTML = active.map((v) => `<span class="ctx-chip-tag">${escapeHtml(v)}</span>`).join('');
   }
 
-  function attachLocalOcrImage(file) {
-    if (file.size > 15 * 1024 * 1024) {
-      showToast('Görsel 15 MB sınırını aşıyor. Lütfen daha küçük bir ekran görüntüsü seçin.', true);
+  function attachChatFile(file) {
+    const isImage = (file.type && file.type.startsWith('image/')) || /\.(png|jpe?g|webp|bmp)$/i.test(file.name || '');
+    const maxBytes = isImage ? 15 * 1024 * 1024 : 25 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      showToast(`Dosya ${isImage ? '15' : '25'} MB sınırını aşıyor.`, true);
       return;
     }
     const reader = new FileReader();
-    reader.onerror = () => showToast('Görsel okunamadı.', true);
+    reader.onerror = () => showToast('Dosya okunamadı.', true);
     reader.onload = () => {
-      state.pendingImageBase64 = reader.result;
-      state.pendingImageMime = file.type || 'image/png';
       const bar = byId('attachedImgBar');
       const thumb = byId('attachedImgThumb');
-      if (thumb) thumb.src = reader.result;
+      const docIco = byId('attachedDocIco');
+      if (isImage) {
+        state.pendingImageBase64 = reader.result;
+        state.pendingImageMime = file.type || 'image/png';
+        state.pendingDocBase64 = null;
+        state.pendingDocName = '';
+        if (thumb) { thumb.src = reader.result; thumb.style.display = 'block'; }
+        if (docIco) docIco.style.display = 'none';
+        setText('attachedFileTitle', file.name || 'Ekran Görüntüsü (Çevrimdışı Okuma)');
+        setText('attachedImgNote', 'KVKK Koruması: Görsel bilgisayarda çevrimdışı okunup kişisel veriler gizlenir.');
+      } else {
+        state.pendingDocBase64 = reader.result;
+        state.pendingDocName = file.name || 'belge';
+        state.pendingImageBase64 = null;
+        if (thumb) { thumb.removeAttribute('src'); thumb.style.display = 'none'; }
+        if (docIco) docIco.style.display = 'inline-flex';
+        setText('attachedFileTitle', `${file.name} (${Math.max(1, Math.round(file.size / 1024))} KB)`);
+        setText('attachedImgNote', 'KVKK Koruması: Belge içeriği yerelde okunup kişisel veriler otomatik gizlenir.');
+      }
       if (bar) bar.style.display = 'flex';
-      showToast('Belge görseli eklendi — Çevrimdışı okunup kişisel veriler gizlenecek.');
+      showToast('Dosya eklendi — Gönderildiğinde yerelde KVKK korumasıyla analiz edilecek.');
     };
     reader.readAsDataURL(file);
   }
 
-  function clearAttachedImage() {
+  function clearAttachedFile() {
     state.pendingImageBase64 = null;
+    state.pendingDocBase64 = null;
+    state.pendingDocName = '';
     const bar = byId('attachedImgBar');
     const thumb = byId('attachedImgThumb');
-    if (thumb) thumb.removeAttribute('src');
+    const docIco = byId('attachedDocIco');
+    if (thumb) { thumb.removeAttribute('src'); thumb.style.display = 'none'; }
+    if (docIco) docIco.style.display = 'none';
     if (bar) bar.style.display = 'none';
   }
 
@@ -970,7 +1106,9 @@
     const inp = byId('chatInput');
     const q = (inp?.value || '').trim();
     const img = state.pendingImageBase64;
-    if (!q && !img) return;
+    const docB64 = state.pendingDocBase64;
+    const docName = state.pendingDocName;
+    if (!q && !img && !docB64) return;
 
     closeAllFloatingPopovers();
     const welcome = byId('chatWelcome');
@@ -978,11 +1116,12 @@
 
     const ctx = getSelectedStudentContext();
     state.lastQueryForHighlight = q;
-    appendUserBubble(q || '[Ekran görüntüsü — Çevrimdışı Belge Okuma ve KVKK Korumalı]', !!img);
+    const labelText = q || (docName ? `[Ekli Belge: ${docName} — Yerel KVKK Korumalı]` : '[Ekran görüntüsü — Çevrimdışı Belge Okuma ve KVKK Korumalı]');
+    appendUserBubble(labelText, !!(img || docB64));
 
     inp.value = '';
     autoResizeTextarea(inp, 130);
-    clearAttachedImage();
+    clearAttachedFile();
 
     const loadingEl = appendLoadingBubble();
     const sendBtn = byId('chatSendBtn');
@@ -994,6 +1133,8 @@
         history: state.chatHistory.slice(-6),
         imageBase64: img,
         imageMimeType: state.pendingImageMime,
+        documentBase64: docB64,
+        documentFileName: docName,
         studentContext: ctx
       });
 
@@ -1003,7 +1144,7 @@
       if (!resp.isSmallTalk) {
         const safeUserText = (resp.maskedQueryPreview && resp.maskedQueryPreview.trim())
           ? resp.maskedQueryPreview
-          : (q || '[Çevrimdışı Okunan Belge]');
+          : labelText;
         const safeAssistantText = resp.maskedAnswerMarkdown || stripPotentialPiiForStorage(resp.answerMarkdown || '');
         state.chatHistory.push({ role: 'user', content: safeUserText });
         state.chatHistory.push({ role: 'assistant', content: safeAssistantText });
@@ -1024,11 +1165,11 @@
     }
   }
 
-  function appendUserBubble(text, hasOcrImg) {
+  function appendUserBubble(text, hasAttachment) {
     const box = byId('chatMessages');
     const div = document.createElement('div');
     div.className = 'chat-bubble user';
-    div.innerHTML = `<div class="msg-body">${escapeHtml(text).replace(/\n/g, '<br/>')}${hasOcrImg ? `<div style="margin-top:5px;font-size:11px;opacity:0.86;display:inline-flex;align-items:center;gap:4px;">${svgIco('shield', 'ico-xs')} Çevrimdışı belge okuma ile metne çevrildi</div>` : ''}</div>`;
+    div.innerHTML = `<div class="msg-body">${escapeHtml(text).replace(/\n/g, '<br/>')}${hasAttachment ? `<div style="margin-top:5px;font-size:11px;opacity:0.86;display:inline-flex;align-items:center;gap:4px;">${svgIco('shield', 'ico-xs')} Yerel okuma ve KVKK korumasıyla eklendi</div>` : ''}</div>`;
     box.appendChild(div);
     box.scrollTop = box.scrollHeight;
   }
@@ -1107,9 +1248,7 @@
         const res = await invokeHost('copyText', { text: resp.answerMarkdown || '', enforceGuard: true });
         if (res.blocked) showToast(res.message, true);
         else showToast('Yanıt panoya kopyalandı.');
-      } catch (err) {
-        showToast('Kopyalama hatası: ' + err.message, true);
-      }
+      } catch (err) { showToast('Kopyalama hatası: ' + err.message, true); }
     });
     div.querySelector('.act-draft')?.addEventListener('click', () => {
       openEmailDraftModal({
@@ -1158,10 +1297,7 @@
           innerTokens.forEach((tok) => {
             if (hay.includes(tok)) score += tok.length >= 5 ? 3 : 1;
           });
-          if (score > bestScore) {
-            bestScore = score;
-            bestIdx = idx;
-          }
+          if (score > bestScore) { bestScore = score; bestIdx = idx; }
         });
 
         if (bestIdx < 0) {
@@ -1205,9 +1341,7 @@
           ${citation.fileType === 'PDF' ? `<span><strong>Sayfa:</strong> ${citation.page || 1}</span>` : ''}
         </div>
         <div class="evidence-highlight" style="white-space:pre-wrap;line-height:1.72;font-size:14px;">${highlightedBody}</div>
-        <div style="margin-top:16px;display:flex;gap:8px;flex-wrap:wrap;">
-          ${pdfBtnHtml}
-        </div>
+        <div style="margin-top:16px;display:flex;gap:8px;flex-wrap:wrap;">${pdfBtnHtml}</div>
       `;
       byId('evOpenPdfPageBtn')?.addEventListener('click', () => {
         const host = citation.isUserAdded ? 'https://kullanici.fsmvu.local' : 'https://kaynaklar.fsmvu.local';
@@ -1255,8 +1389,43 @@
   }
 
   // =========================================================================
-  // Mail Center (@fsm.edu.tr · Draft-Only · Group Guard · Direct Sheets Lock)
+  // Mail Center (Rich Attachment Cards + Full External Images + Fwd Parsing)
   // =========================================================================
+  function getAttachmentVisualMeta(fileName) {
+    const fn = String(fileName || '');
+    const ext = (fn.lastIndexOf('.') >= 0 ? fn.slice(fn.lastIndexOf('.') + 1) : '').toLowerCase();
+    if (ext === 'xlsx' || ext === 'xls' || ext === 'csv' || ext === 'ods') {
+      return { colorCls: 'att-excel', icon: 'file-sheet', extBadge: ext.toUpperCase(), typeLabel: 'EXCEL TABLOSU' };
+    }
+    if (ext === 'pdf') {
+      return { colorCls: 'att-pdf', icon: 'file-text', extBadge: 'PDF', typeLabel: 'PDF BELGESİ' };
+    }
+    if (ext === 'docx' || ext === 'doc' || ext === 'rtf' || ext === 'odt') {
+      return { colorCls: 'att-word', icon: 'file-text', extBadge: ext.toUpperCase(), typeLabel: 'WORD BELGESİ' };
+    }
+    if (ext === 'jpg' || ext === 'jpeg' || ext === 'png' || ext === 'webp' || ext === 'gif' || ext === 'bmp') {
+      return { colorCls: 'att-img', icon: 'image', extBadge: ext === 'jpeg' ? 'JPG' : ext.toUpperCase(), typeLabel: 'GÖRSEL' };
+    }
+    if (ext === 'zip' || ext === 'rar' || ext === '7z') {
+      return { colorCls: 'att-other', icon: 'archive', extBadge: ext.toUpperCase(), typeLabel: 'ARŞİV DOSYASI' };
+    }
+    if (ext === 'pptx' || ext === 'ppt') {
+      return { colorCls: 'att-other', icon: 'file', extBadge: ext.toUpperCase(), typeLabel: 'SUNUM DOSYASI' };
+    }
+    return { colorCls: 'att-other', icon: 'file', extBadge: (ext || 'DOSYA').toUpperCase().slice(0, 4), typeLabel: 'EKLİ DOSYA' };
+  }
+
+  function buildMailListAttachmentBadge(attachments) {
+    if (!attachments || attachments.length === 0) return '';
+    const firstMeta = getAttachmentVisualMeta(attachments[0].fileName);
+    const sameType = attachments.every((a) => getAttachmentVisualMeta(a.fileName).colorCls === firstMeta.colorCls);
+    const label = attachments.length === 1
+      ? firstMeta.extBadge
+      : (sameType ? `${firstMeta.extBadge} · ${attachments.length}` : `${attachments.length} Ek`);
+    const cls = sameType ? firstMeta.colorCls : 'att-other';
+    return `<span class="mail-list-att-pill ${cls}">${svgIco('paperclip', 'ico-xs')}${escapeHtml(label)}</span>`;
+  }
+
   function updateMailOAuthBar(settings) {
     const connected = !!settings.oAuthConnected;
     const pill = byId('mailConnStatusPill');
@@ -1350,10 +1519,12 @@
         return;
       }
     } catch {}
-    const badge = byId('navMailBadge');
-    if (badge) {
-      const cur = parseInt(badge.textContent || '0', 10) || 0;
-      updateMailUnreadBadge(cur + (deltaFallback || 1));
+    if ((deltaFallback || 0) > 0) {
+      const badge = byId('navMailBadge');
+      if (badge) {
+        const cur = parseInt(badge.textContent || '0', 10) || 0;
+        updateMailUnreadBadge(cur + deltaFallback);
+      }
     }
   }
 
@@ -1364,24 +1535,50 @@
     badge.style.display = count > 0 ? 'inline-flex' : 'none';
   }
 
-  async function loadMailFolder(folderKey, notify) {
+  function updateMailLockAuthWarningBanner(warningText) {
+    state.mailLockWarning = String(warningText || '').trim();
+    const box = byId('mailLockAuthWarning');
+    const txt = byId('mailLockAuthWarningText');
+    if (!box) return;
+    if (state.mailLockWarning) {
+      if (txt) txt.textContent = state.mailLockWarning;
+      box.style.display = 'flex';
+    } else {
+      box.style.display = 'none';
+    }
+  }
+
+  function syncVisibleUnreadMailCount() {
+    if (state.mailFolder !== 'inbox') return;
+    const visibleUnread = getVisibleBaseMails().filter((m) => m.isUnread).length;
+    updateMailUnreadBadge(visibleUnread);
+  }
+
+  async function loadMailFolder(folderKey, notify = false, silentBackground = false) {
     const listPane = byId('mailListPane');
-    if (listPane) listPane.innerHTML = `<div class="empty-state-box"><p>E-postalar yükleniyor...</p></div>`;
+    if (listPane && !silentBackground) {
+      listPane.innerHTML = `<div class="empty-state-box"><p>E-postalar yükleniyor...</p></div>`;
+    }
     try {
       const res = await invokeHost('fetchInbox', { folderKey, limit: 30 });
       if (!res.ok) {
-        listPane.innerHTML = `<div class="empty-state-box"><p>${escapeHtml(res.message)}</p></div>`;
+        if (listPane && !silentBackground) {
+          listPane.innerHTML = `<div class="empty-state-box"><p>${escapeHtml(res.message)}</p></div>`;
+        }
         return;
       }
       state.mailMessages = res.messages || [];
-      if (folderKey === 'inbox') {
-        updateMailUnreadBadge(res.unreadCount || 0);
-      }
+      updateMailLockAuthWarningBanner(res.lockWarning || '');
       renderMailCategoryBar();
       renderMailList();
-      if (notify) showToast(res.message || 'E-postalar güncellendi.');
+      if (folderKey === 'inbox') {
+        syncVisibleUnreadMailCount();
+      }
+      if (notify && !silentBackground) showToast(res.message || 'E-postalar güncellendi.');
     } catch (err) {
-      listPane.innerHTML = `<div class="empty-state-box"><p>Yükleme hatası: ${escapeHtml(err.message)}</p></div>`;
+      if (listPane && !silentBackground) {
+        listPane.innerHTML = `<div class="empty-state-box"><p>Yükleme hatası: ${escapeHtml(err.message)}</p></div>`;
+      }
     }
   }
 
@@ -1394,18 +1591,20 @@
     const bar = byId('mailCategoryBar');
     if (!bar) return;
     const base = getVisibleBaseMails();
-    const counts = { 'Tümü': base.length };
+    const unreadCnt = base.filter((m) => m.isUnread).length;
+    const counts = { 'Tümü': base.length, 'Okunmamış': unreadCnt };
     base.forEach((m) => {
       const c = m.category || 'Genel';
       counts[c] = (counts[c] || 0) + 1;
     });
-    const order = ['Tümü', 'Mezuniyet & Diploma', 'Sınav & Not', 'Yatay Geçiş / ÇAP', 'Burs & Ücret', 'Kayıt & Ders İşlemleri', 'Genel', 'Sistem & Bildirim'];
-    const present = order.filter((k) => counts[k] > 0 || k === 'Tümü');
+    const order = ['Tümü', 'Okunmamış', 'Mezuniyet & Diploma', 'Sınav & Not', 'Yatay Geçiş / ÇAP', 'Burs & Ücret', 'Kayıt & Ders İşlemleri', 'Genel', 'Sistem & Bildirim'];
+    const present = order.filter((k) => counts[k] > 0 || k === 'Tümü' || (k === 'Okunmamış' && unreadCnt > 0));
     if (!present.includes(state.mailCategory)) state.mailCategory = 'Tümü';
 
     bar.innerHTML = present.map((c) =>
       `<button type="button" class="cat-pill ${state.mailCategory === c ? 'active' : ''}" data-cat="${escapeHtml(c)}">${escapeHtml(c)} (${counts[c] || 0})</button>`
     ).join('');
+    if (state.mailFolder === 'inbox') updateMailUnreadBadge(unreadCnt);
     bar.querySelectorAll('.cat-pill').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.mailCategory = btn.dataset.cat;
@@ -1420,9 +1619,13 @@
     if (!pane) return;
     const q = normalizeTr((byId('mailSearchInput')?.value || '').trim());
     const list = getVisibleBaseMails().filter((m) => {
-      if (state.mailCategory !== 'Tümü' && m.category !== state.mailCategory) return false;
+      if (state.mailCategory === 'Okunmamış') {
+        if (!m.isUnread) return false;
+      } else if (state.mailCategory !== 'Tümü' && m.category !== state.mailCategory) {
+        return false;
+      }
       if (!q) return true;
-      return normalizeTr(`${m.fromName} ${m.subject} ${m.preview}`).includes(q);
+      return normalizeTr(`${m.forwardedSenderName || ''} ${m.fromName} ${m.subject} ${m.preview}`).includes(q);
     });
 
     if (list.length === 0) {
@@ -1436,23 +1639,24 @@
       el.className = `mail-item ${m.uid === state.selectedMailUid ? 'active' : ''} ${m.isUnread ? 'unread' : ''}`;
       el.dataset.uid = m.uid;
 
+      const displaySender = m.forwardedSenderName ? m.forwardedSenderName : m.fromName;
+      const fwdTag = m.forwardedSenderName ? '<span class="mail-fwd-tag">İletilen</span>' : '';
+      const unreadDot = m.isUnread ? '<span class="mail-unread-dot" title="Okunmamış"></span>' : '';
       const lockHtml = m.lockStatus === 'LOCKED'
         ? `<span class="mail-lock-badge">${svgIco('lock', 'ico-xs')} İnceleniyor (${escapeHtml(m.lockedByName || 'Personel')})</span>`
         : m.lockStatus === 'DRAFTED'
           ? `<span class="mail-lock-badge drafted">${svgIco('pen', 'ico-xs')} Taslak Hazır (${escapeHtml(m.lockedByName || 'Personel')})</span>`
           : '';
-      const attBadge = (m.attachments || []).length > 0
-        ? ` <span class="att-count-mini">${svgIco('paperclip', 'ico-xs')}${m.attachments.length}</span>`
-        : '';
+      const attBadge = buildMailListAttachmentBadge(m.attachments || []);
 
       el.innerHTML = `
         <div class="mail-item-top">
-          <strong>${m.isUnread ? '• ' : ''}${escapeHtml(m.fromName)}</strong>
-          <span>${escapeHtml(m.dateDisplay)}${attBadge}</span>
+          <strong>${unreadDot}${escapeHtml(displaySender)}${fwdTag}</strong>
+          <span>${escapeHtml(m.dateDisplay)}</span>
         </div>
         <div class="mail-item-subj">${escapeHtml(m.subject)}</div>
-        <div class="mail-item-prev">${escapeHtml(m.preview)}</div>
-        <div class="mail-item-tags"><span class="cat-badge">${escapeHtml(m.category)}</span>${lockHtml}</div>
+        <div class="mail-item-prev">${escapeHtml(m.forwardedPreview || m.preview)}</div>
+        <div class="mail-item-tags"><span class="cat-badge">${escapeHtml(m.category)}</span>${attBadge}${lockHtml}</div>
       `;
       el.addEventListener('click', () => selectMailMessage(m));
       frag.appendChild(el);
@@ -1462,39 +1666,134 @@
     pane.appendChild(frag);
   }
 
-  function sanitizeMailHtmlImages(rawHtml) {
+  function parseColorLuminance(rawVal) {
+    if (!rawVal) return null;
+    const v = String(rawVal).trim().toLowerCase();
+    if (!v || v === 'transparent' || v === 'inherit' || v === 'initial' || v === 'unset' || v === 'none') return null;
+    if (v === 'black' || v === 'windowtext' || v === 'auto') return 0;
+    if (v === 'white') return 1;
+
+    let r = null, g = null, b = null;
+    const hexMatch = v.match(/#([0-9a-f]{3}|[0-9a-f]{6})\b/i);
+    if (hexMatch) {
+      const h = hexMatch[1];
+      if (h.length === 3) {
+        r = parseInt(h[0] + h[0], 16);
+        g = parseInt(h[1] + h[1], 16);
+        b = parseInt(h[2] + h[2], 16);
+      } else {
+        r = parseInt(h.slice(0, 2), 16);
+        g = parseInt(h.slice(2, 4), 16);
+        b = parseInt(h.slice(4, 6), 16);
+      }
+    } else {
+      const rgbMatch = v.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([0-9.]+))?/i);
+      if (rgbMatch) {
+        const alpha = rgbMatch[4] !== undefined ? Number(rgbMatch[4]) : 1;
+        if (Number.isFinite(alpha) && alpha < 0.35) return null;
+        r = Number(rgbMatch[1]);
+        g = Number(rgbMatch[2]);
+        b = Number(rgbMatch[3]);
+      }
+    }
+    if (r === null) return null;
+    return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  }
+
+  // Smart Dark-Mode Email Contrast Adapter: lifts inline dark text (#000/#111/#222/#333)
+  // without breaking light-background boxes or corporate signature images!
+  function adaptEmailHtmlForDarkMode(rawHtml) {
+    try {
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(String(rawHtml || ''), 'text/html');
+      const walk = (el, ancestorHasLightBg) => {
+        if (!el || el.nodeType !== 1) return;
+        const tag = el.tagName ? el.tagName.toUpperCase() : '';
+        if (tag === 'IMG' || tag === 'SVG' || tag === 'VIDEO') return;
+
+        let hasLightBg = ancestorHasLightBg;
+        const bgVal = el.style?.backgroundColor || el.style?.background || el.getAttribute('bgcolor') || '';
+        const bgLum = parseColorLuminance(bgVal);
+        if (bgLum !== null) hasLightBg = bgLum >= 0.52;
+
+        if (!hasLightBg) {
+          const inlineCol = el.style?.color || el.getAttribute('color') || '';
+          const colLum = parseColorLuminance(inlineCol);
+          if (colLum !== null && colLum < 0.34) {
+            if (el.hasAttribute('color')) el.setAttribute('color', '#F2F5F6');
+            el.style.color = '#F2F5F6';
+          }
+        }
+        for (const child of el.children) walk(child, hasLightBg);
+      };
+      walk(doc.body, false);
+      const preservedStyles = Array.from(doc.head?.querySelectorAll('style') || [])
+        .map((st) => `<style>${st.textContent || ''}</style>`)
+        .join('');
+      return preservedStyles + doc.body.innerHTML;
+    } catch {
+      return String(rawHtml || '');
+    }
+  }
+
+  // Preserve ALL external https/http corporate signature logos and inline data: images!
+  function prepareMailHtmlForDisplay(rawHtml, useDarkReader) {
     let html = String(rawHtml || '');
-    html = html.replace(/<img\b[^>]*\bsrc\s*=\s*["']\s*cid:[^"']*["'][^>]*>/gi,
-      '<span class="cid-fallback">Ek görsel yukarıdaki Ekli Dosyalar bölümünde listelendi</span>');
-    html = html.replace(/<img\b[^>]*\bsrc\s*=\s*["']\s*(?:https?:\/\/[^"']*|\s*)["'][^>]*>/gi,
-      '<span class="cid-fallback">Dış görsel güvenlik nedeniyle gizlendi</span>');
+    html = html.replace(/<img\b(?![^>]*referrerpolicy)/gi, '<img referrerpolicy="no-referrer" ');
+    html = html.replace(/<img\b[^>]*\bsrc\s*=\s*["']\s*cid:[^"']*["'][^>]*>/gi, '');
+    if (useDarkReader) html = adaptEmailHtmlForDarkMode(html);
     return html;
   }
 
   function wrapMailHtmlWithCsp(rawHtml) {
-    const bg = state.darkMode ? '#15202A' : '#FFFFFF';
-    const fg = state.darkMode ? '#EDF3F7' : '#0B1B24';
-    const linkCol = state.darkMode ? '#67D3EB' : '#0F4C5C';
-    const pillBg = state.darkMode ? 'rgba(255,255,255,0.06)' : '#F5F8FA';
-    const pillBorder = state.darkMode ? 'rgba(255,255,255,0.12)' : '#CBD5E1';
-    const pillFg = state.darkMode ? '#8FA5B5' : '#5A6F7D';
-    const safeBody = sanitizeMailHtmlImages(rawHtml);
+    const useDarkReader = state.darkMode && !state.mailForceLightPaper;
+    const bg = useDarkReader ? '#111C22' : '#FFFFFF';
+    const fg = useDarkReader ? '#F2F5F6' : '#02141C';
+    const linkCol = useDarkReader ? '#6FD9EC' : '#006580';
+    const scrollThumb = useDarkReader ? 'rgba(255,255,255,0.16)' : 'rgba(0,101,128,0.20)';
+    const safeBody = prepareMailHtmlForDisplay(rawHtml, useDarkReader);
 
     return `<!DOCTYPE html>
 <html lang="tr">
 <head>
 <meta charset="UTF-8" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:;" />
+<meta name="referrer" content="no-referrer" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src https: http: data: blob:;" />
 <style>
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: ${scrollThumb}; border-radius: 99px; }
   body { margin: 14px 16px; font-family: 'Inter', 'Segoe UI', sans-serif; font-size: 13.5px; line-height: 1.65; color: ${fg}; background: ${bg}; word-break: break-word; }
   a { color: ${linkCol}; }
-  img { max-width: 100%; height: auto; border-radius: 8px; }
+  img { max-width: 100%; height: auto; border-radius: 6px; color: transparent; font-size: 0; }
   table { max-width: 100%; border-collapse: collapse; }
-  .cid-fallback { display: inline-block; margin: 6px 0; padding: 5px 10px; border-radius: 8px; background: ${pillBg}; border: 1px solid ${pillBorder}; color: ${pillFg}; font-size: 12px; }
 </style>
 </head>
 <body>${safeBody}</body>
 </html>`;
+  }
+
+  function renderMailLiveLockUi(lockInfo) {
+    const slot = byId('mailLiveLockBadge');
+    const banner = byId('mailOtherLockBanner');
+    if (slot) slot.innerHTML = '';
+    if (banner) { banner.style.display = 'none'; banner.innerHTML = ''; }
+    if (!lockInfo) return;
+
+    if (lockInfo.status === 'OTHER_LOCKED') {
+      if (banner) {
+        const who = escapeHtml(lockInfo.lockedByName || lockInfo.lockedByEmail || 'başka bir personel');
+        banner.innerHTML = `${svgIco('lock', 'ico-sm')}<span>Bu ileti şu an <strong>${who}</strong> tarafından inceleniyor.</span>`;
+        banner.style.display = 'flex';
+      }
+      return;
+    }
+    if (lockInfo.status === 'SELF_LOCKED' && slot) {
+      slot.innerHTML = `<span class="mail-lock-self-pill">${svgIco('lock', 'ico-xs')} İnceleme Kilidi Sizde</span>`;
+    } else if (lockInfo.status === 'DRAFTED' && slot) {
+      const who = escapeHtml(lockInfo.lockedByName || 'Personel');
+      slot.innerHTML = `<span class="mail-lock-drafted-pill">${svgIco('pen', 'ico-xs')} Taslak Hazır (${who})</span>`;
+    }
   }
 
   async function selectMailMessage(m) {
@@ -1506,34 +1805,61 @@
     state.selectedMailObj = m;
     renderMailList();
 
-    if (m.threadIdHash && !m.isSystemNotification) {
-      state.activeLockedThreadHash = m.threadIdHash;
-      invokeHost('acquireMailLock', { threadIdHash: m.threadIdHash }).then((lr) => {
-        if (lr && lr.conflict) {
-          if (state.activeLockedThreadHash === m.threadIdHash) {
-            state.activeLockedThreadHash = '';
-          }
-          showToast(lr.message, true);
-        }
-      }).catch(() => {});
-    }
-
     const detail = byId('mailDetailPane');
     const groupBanner = m.isGroupForwarded && m.groupWarning
       ? `<div class="group-guard-banner">${escapeHtml(m.groupWarning)}</div>`
       : '';
 
-    const attsHtml = (m.attachments || []).length > 0
+    const atts = m.attachments || [];
+    const batchSaveBtn = atts.length >= 2
+      ? `<button type="button" class="btn btn-teal-soft btn-xs" id="mailSaveAllAttsBtn">${svgIco('download', 'ico-xs')}<span>Tümünü Klasöre Kaydet</span></button>`
+      : '';
+
+    const attsHtml = atts.length > 0
       ? `<div class="mail-att-box">
-           <div class="drawer-kicker" style="margin-bottom:6px;">EKLİ DOSYALAR (${m.attachments.length})</div>
-           <div class="att-chips-row">${m.attachments.map((a, i) => `
-             <div class="att-chip">
-               <span>${svgIco('paperclip', 'ico-xs')} ${escapeHtml(a.fileName)} (${Math.max(1, Math.round((a.sizeBytes || 0) / 1024))} KB)</span>
-               <button type="button" class="btn btn-teal-soft btn-xs att-open-btn" data-idx="${i}">Aç</button>
-               <button type="button" class="btn btn-outline btn-xs att-save-btn" data-idx="${i}">Kaydet</button>
-             </div>`).join('')}
+           <div class="mail-att-head">
+             <div class="drawer-kicker">EKLİ DOSYALAR (${atts.length})</div>
+             ${batchSaveBtn}
            </div>
+           <div class="att-cards-grid">${atts.map((a, i) => {
+             const meta = getAttachmentVisualMeta(a.fileName);
+             const kb = Math.max(1, Math.round((a.sizeBytes || 0) / 1024));
+             return `
+               <div class="att-file-card ${meta.colorCls}">
+                 <div class="att-icon-tile">
+                   ${svgIco(meta.icon, 'ico-sm')}
+                   <span class="att-ext-tag">${escapeHtml(meta.extBadge)}</span>
+                 </div>
+                 <div class="att-file-meta">
+                   <div class="att-file-name" title="${escapeHtml(a.fileName)}">${escapeHtml(a.fileName)}</div>
+                   <div class="att-file-sub">${escapeHtml(meta.typeLabel)} · ${kb} KB</div>
+                 </div>
+                 <div class="att-file-actions">
+                   <button type="button" class="btn btn-teal-soft btn-xs att-open-btn" data-idx="${i}">Aç</button>
+                   <button type="button" class="btn btn-outline btn-xs att-save-btn" data-idx="${i}">Kaydet</button>
+                 </div>
+               </div>`;
+           }).join('')}</div>
          </div>`
+      : '';
+
+    const resolveSenderRole = (msg) => {
+      const explicit = String(msg.senderRole || '').toLowerCase();
+      if (explicit === 'student' || explicit === 'staff' || explicit === 'external') return explicit;
+      const effAddr = String(msg.safeReplyRecipient || msg.fromAddress || '').trim().toLowerCase();
+      if (effAddr.endsWith('@stu.fsm.edu.tr') || msg.isStudentSender === true) return 'student';
+      if (msg.isInternalStaff === true || (effAddr.endsWith('@fsm.edu.tr') && !/^(ogrenci|\u006fidb)@/i.test(effAddr))) return 'staff';
+      return 'external';
+    };
+    const senderRole = resolveSenderRole(m);
+    const rolePill = senderRole === 'student'
+      ? '<span class="sender-role-pill student">Öğrenci</span>'
+      : senderRole === 'staff'
+        ? '<span class="sender-role-pill staff">Kurum İçi Personel</span>'
+        : '<span class="sender-role-pill external">Kurum Dışı</span>';
+
+    const surfaceToggleHtml = m.htmlBody
+      ? `<button type="button" class="btn btn-outline btn-sm" id="mailSurfaceToggleBtn" style="display:${state.darkMode ? 'inline-flex' : 'none'};" title="Koyu modda e-posta okuma yüzeyini değiştir">${svgIco(state.mailForceLightPaper ? 'moon' : 'sun', 'ico-xs')}<span>${state.mailForceLightPaper ? 'Koyu Yüzey' : 'Açık Kâğıt'}</span></button>`
       : '';
 
     detail.innerHTML = `
@@ -1541,45 +1867,96 @@
         <div>
           <h3 style="margin:0 0 4px;">${escapeHtml(m.subject)}</h3>
           <div class="section-sub" style="margin:0;">
-            <strong>Kimden:</strong> ${escapeHtml(m.fromName)} &lt;${escapeHtml(m.fromAddress)}&gt; · ${escapeHtml(m.dateDisplay)}
+            <strong>Kimden:</strong> ${escapeHtml(m.forwardedSenderName || m.fromName)} &lt;${escapeHtml(m.safeReplyRecipient || m.fromAddress)}&gt; ${rolePill}<span id="mailLiveLockBadge"></span> · ${escapeHtml(m.dateDisplay)}
             ${m.safeReplyRecipient ? `<br/><strong>Güvenli Yanıt Alıcısı:</strong> <code>${escapeHtml(m.safeReplyRecipient)}</code>` : ''}
           </div>
         </div>
         <div class="btn-group-wrap">
-          <button type="button" class="btn btn-red btn-sm" id="mailAiDraftBtn">${svgIco('sparkles', 'ico-sm')}<span>KVKK Korumalı Taslak Üret</span></button>
+          ${surfaceToggleHtml}
+          <button type="button" class="btn btn-red btn-sm" id="mailAiDraftBtn">${svgIco('pen', 'ico-sm')}<span>Yanıt Taslağı Oluştur</span></button>
         </div>
       </div>
+      <div class="mail-lock-other-banner" id="mailOtherLockBanner" style="display:none;"></div>
       ${groupBanner}
       ${attsHtml}
       <div class="mail-detail-body">${m.htmlBody ? `<iframe id="mailHtmlPreviewFrame" class="mail-html-frame" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>` : `<pre style="white-space:pre-wrap;font-family:inherit;margin:0;">${escapeHtml(m.bodyText || '')}</pre>`}</div>
     `;
+
+    // Show known pre-existing lock immediately before async refresh completes
+    const myEmail = (state.bootstrap?.settings?.oAuthUserEmail || '').toLowerCase();
+    if (m.lockStatus === 'LOCKED' && m.lockedByEmail && m.lockedByEmail.toLowerCase() !== myEmail) {
+      renderMailLiveLockUi({ status: 'OTHER_LOCKED', lockedByName: m.lockedByName, lockedByEmail: m.lockedByEmail });
+    } else if (m.lockStatus === 'DRAFTED') {
+      renderMailLiveLockUi({ status: 'DRAFTED', lockedByName: m.lockedByName, lockedByEmail: m.lockedByEmail });
+    }
+
+    if (m.threadIdHash && !m.isSystemNotification && m.lockStatus !== 'DRAFTED') {
+      state.activeLockedThreadHash = m.threadIdHash;
+      const targetUid = m.uid;
+      invokeHost('acquireMailLock', { threadIdHash: m.threadIdHash }).then((lr) => {
+        if (!lr || state.selectedMailUid !== targetUid) return;
+        if (lr.permissionError) {
+          if (state.activeLockedThreadHash === m.threadIdHash) state.activeLockedThreadHash = '';
+          updateMailLockAuthWarningBanner(lr.message || 'Canlı kilit için oturumu yenileyin veya kilit tablosu düzenleme yetkisini kontrol edin.');
+          return;
+        }
+        if (lr.conflict) {
+          if (state.activeLockedThreadHash === m.threadIdHash) state.activeLockedThreadHash = '';
+          m.lockStatus = 'LOCKED';
+          m.lockedByName = lr.lockedByName || '';
+          m.lockedByEmail = lr.lockedByEmail || '';
+          renderMailLiveLockUi({ status: 'OTHER_LOCKED', lockedByName: lr.lockedByName, lockedByEmail: lr.lockedByEmail });
+          renderMailList();
+          showToast(lr.message || 'Bu ileti şu an başka bir personel tarafından inceleniyor.', true);
+          return;
+        }
+        if (lr.ok) {
+          updateMailLockAuthWarningBanner('');
+          renderMailLiveLockUi({ status: lr.status || 'SELF_LOCKED', lockedByName: lr.lockedByName, lockedByEmail: lr.lockedByEmail });
+        }
+      }).catch(() => {});
+    }
 
     if (m.htmlBody) {
       const iframe = byId('mailHtmlPreviewFrame');
       if (iframe) iframe.srcdoc = wrapMailHtmlWithCsp(m.htmlBody);
     }
 
+    byId('mailSurfaceToggleBtn')?.addEventListener('click', () => {
+      state.mailForceLightPaper = !state.mailForceLightPaper;
+      const btn = byId('mailSurfaceToggleBtn');
+      if (btn) {
+        btn.innerHTML = `${svgIco(state.mailForceLightPaper ? 'moon' : 'sun', 'ico-xs')}<span>${state.mailForceLightPaper ? 'Koyu Yüzey' : 'Açık Kâğıt'}</span>`;
+      }
+      const iframe = byId('mailHtmlPreviewFrame');
+      if (iframe && m.htmlBody) iframe.srcdoc = wrapMailHtmlWithCsp(m.htmlBody);
+    });
+
+    byId('mailSaveAllAttsBtn')?.addEventListener('click', async () => {
+      try {
+        showToast(`${atts.length} ek dosya klasöre kaydediliyor...`);
+        const r = await invokeHost('saveAllMailAttachments', { uid: m.uid, attachments: atts });
+        if (!r.cancelled) showToast(r.message || 'Ekler kaydedildi.', !r.ok);
+      } catch (err) { showToast(err.message, true); }
+    });
+
     detail.querySelectorAll('.att-open-btn').forEach((btn) => {
       btn.addEventListener('click', async () => {
-        const a = m.attachments[Number(btn.dataset.idx)];
+        const a = atts[Number(btn.dataset.idx)];
         showToast(`Açılıyor: ${a.fileName}...`);
         try {
           const r = await invokeHost('openMailAttachment', { uid: m.uid, attachmentId: a.attachmentId, fileName: a.fileName });
           showToast(r.message || (r.ok ? 'Açıldı.' : 'Açılamadı.'), !r.ok);
-        } catch (err) {
-          showToast(err.message, true);
-        }
+        } catch (err) { showToast(err.message, true); }
       });
     });
     detail.querySelectorAll('.att-save-btn').forEach((btn) => {
       btn.addEventListener('click', async () => {
-        const a = m.attachments[Number(btn.dataset.idx)];
+        const a = atts[Number(btn.dataset.idx)];
         try {
           const r = await invokeHost('saveMailAttachment', { uid: m.uid, attachmentId: a.attachmentId, fileName: a.fileName });
           if (!r.cancelled) showToast(r.message || 'Kaydedildi.', !r.ok);
-        } catch (err) {
-          showToast(err.message, true);
-        }
+        } catch (err) { showToast(err.message, true); }
       });
     });
 
@@ -1590,11 +1967,11 @@
           uid: m.uid,
           subject: m.subject,
           message: m.bodyText,
-          senderName: m.fromName,
+          senderName: m.forwardedSenderName || m.fromName,
           senderEmail: m.fromAddress,
           replyToEmail: m.replyToAddress,
           tone: 'ogrenci',
-          attachments: m.attachments || []
+          attachments: atts
         });
         openEmailDraftModal({
           to: m.safeReplyRecipient || '',
@@ -1603,10 +1980,10 @@
           threadId: m.threadId || '',
           inReplyTo: m.messageId || '',
           incomingMessage: m.bodyText || '',
-          senderName: m.fromName || '',
+          senderName: m.forwardedSenderName || m.fromName || '',
           senderEmail: m.fromAddress || '',
           replyToEmail: m.replyToAddress || '',
-          attachments: m.attachments || [],
+          attachments: atts,
           uid: m.uid,
           groupWarning: m.groupWarning || '',
           spreadsheetNotice: draft.spreadsheetNotice || ''
@@ -1660,9 +2037,7 @@
       if (draft.subject) byId('emSubjectInput').value = draft.subject;
       if (draft.body) byId('emBodyInput').value = draft.body;
       showToast('Taslak güncellendi.');
-    } catch (err) {
-      showToast(err.message, true);
-    }
+    } catch (err) { showToast(err.message, true); }
   }
 
   function applyLocalFillToDraftModal() {
@@ -1681,12 +2056,10 @@
       const res = await invokeHost('copyText', { text, enforceGuard: true });
       if (res.blocked) showToast(res.message, true);
       else showToast('Yanıt metni panoya kopyalandı.');
-    } catch (err) {
-      showToast('Kopyalama hatası: ' + err.message, true);
-    }
+    } catch (err) { showToast('Kopyalama hatası: ' + err.message, true); }
   }
 
-  async function saveGmailDraftAndOpenWebmail() {
+  async function saveGmailDraftOnly() {
     const ctx = state.draftModalContext || {};
     const to = byId('emToInput').value.trim();
     const subject = byId('emSubjectInput').value.trim();
@@ -1700,12 +2073,14 @@
         subject,
         body,
         threadId: ctx.threadId || '',
-        inReplyTo: ctx.inReplyTo || '',
-        openWebmail: true
+        inReplyTo: ctx.inReplyTo || ''
       });
       if (res.success) {
-        showToast(res.message);
+        showToast(res.message || 'Yanıt Gmail Taslaklar klasörünüze kaydedildi.');
         closeEmailModal();
+        if (state.activeTab === 'eposta' && state.mailFolder === 'drafts') {
+          loadMailFolder('drafts', false);
+        }
       } else {
         showToast(res.message || 'Taslak kaydedilemedi.', true);
       }
@@ -1715,7 +2090,7 @@
   }
 
   // =========================================================================
-  // 4 Official Student Affairs Calculators (Focused Studio + Strict Validation)
+  // 4 Official Student Affairs Calculators (Live Auto-Calculate on Load & Input)
   // =========================================================================
   function parseTrNumberStrict(val) {
     const clean = String(val ?? '').trim().replace(/\s+/g, '').replace(',', '.');
@@ -1739,15 +2114,23 @@
     return now.getMonth() >= 8 ? now.getFullYear() : now.getFullYear() - 1;
   }
 
-  async function runCalcAzami() {
-    const normalYears = parseTrNumberStrict(byId('cAzNormal').value);
-    const entryYear = parseTrNumberStrict(byId('cAzEntry').value);
-    const prepYearsSpent = parseTrNumberStrict(byId('cAzPrep').value);
-    const frozenSemesters = parseTrNumberStrict(byId('cAzFrozen').value);
-    const remainingFailedCourses = parseTrNumberStrict(byId('cAzFailed').value);
+  function runAllCalculatorsSilently() {
+    state.calcsInitialized = true;
+    runCalcAzami(true);
+    runCalcBurs(true);
+    runCalcYatay(true);
+    runCalcYok(true);
+  }
+
+  async function runCalcAzami(silent = false) {
+    const normalYears = parseTrNumberStrict(byId('cAzNormal')?.value);
+    const entryYear = parseTrNumberStrict(byId('cAzEntry')?.value);
+    const prepYearsSpent = parseTrNumberStrict(byId('cAzPrep')?.value);
+    const frozenSemesters = parseTrNumberStrict(byId('cAzFrozen')?.value);
+    const remainingFailedCourses = parseTrNumberStrict(byId('cAzFailed')?.value);
 
     if ([normalYears, entryYear, prepYearsSpent, frozenSemesters, remainingFailedCourses].some((n) => Number.isNaN(n))) {
-      showToast('Lütfen Azami Süre alanlarına geçerli sayısal değerler girin.', true);
+      if (!silent) showToast('Lütfen Azami Süre alanlarına geçerli sayısal değerler girin.', true);
       return;
     }
     try {
@@ -1761,37 +2144,37 @@
       });
       renderCalcResult('calcAzamiResult', res);
     } catch (err) {
-      showToast('Hesaplama hatası: ' + err.message, true);
+      if (!silent) showToast('Hesaplama hatası: ' + err.message, true);
     }
   }
 
-  async function runCalcBurs() {
-    const normalYears = parseTrNumberStrict(byId('cBuNormal').value);
-    const completedProgramYears = parseTrNumberStrict(byId('cBuCompleted').value);
-    const prepYearsSpent = parseTrNumberStrict(byId('cBuPrep').value);
+  async function runCalcBurs(silent = false) {
+    const normalYears = parseTrNumberStrict(byId('cBuNormal')?.value);
+    const completedProgramYears = parseTrNumberStrict(byId('cBuCompleted')?.value);
+    const prepYearsSpent = parseTrNumberStrict(byId('cBuPrep')?.value);
 
     if ([normalYears, completedProgramYears, prepYearsSpent].some((n) => Number.isNaN(n))) {
-      showToast('Lütfen Burs Simülatörü alanlarına geçerli sayısal değerler girin.', true);
+      if (!silent) showToast('Lütfen Burs Simülatörü alanlarına geçerli sayısal değerler girin.', true);
       return;
     }
     try {
       const res = await invokeHost('calculateBurs', {
-        scholarshipType: byId('cBuType').value,
+        scholarshipType: byId('cBuType')?.value || 'OSYM_Tam',
         normalYears,
         completedProgramYears,
         prepYearsSpent,
-        hasDisciplinaryPenalty: byId('cBuDisc').checked,
-        isFrozenSemester: byId('cBuFrozen').checked,
-        isCapOrYandal: byId('cBuCap').checked
+        hasDisciplinaryPenalty: !!byId('cBuDisc')?.checked,
+        isFrozenSemester: !!byId('cBuFrozen')?.checked,
+        isCapOrYandal: !!byId('cBuCap')?.checked
       });
       renderCalcResult('calcBursResult', res);
     } catch (err) {
-      showToast('Hesaplama hatası: ' + err.message, true);
+      if (!silent) showToast('Hesaplama hatası: ' + err.message, true);
     }
   }
 
-  async function runCalcYatay() {
-    const transferType = byId('cYgType').value;
+  async function runCalcYatay(silent = false) {
+    const transferType = byId('cYgType')?.value || 'EkMadde1';
     const totalProgramSemesters = parseTrNumberStrict(byId('cYgTotalSem')?.value);
     const isEk1 = transferType === 'EkMadde1';
 
@@ -1801,17 +2184,17 @@
     let targetBaseScore = 0;
 
     if (isEk1) {
-      studentYksScore = parseTrNumberStrict(byId('cYgYks').value);
-      targetBaseScore = parseTrNumberStrict(byId('cYgBase').value);
+      studentYksScore = parseTrNumberStrict(byId('cYgYks')?.value);
+      targetBaseScore = parseTrNumberStrict(byId('cYgBase')?.value);
       if (Number.isNaN(studentYksScore) || Number.isNaN(targetBaseScore)) {
-        showToast('Ek Madde-1 kontrolü için geçerli YKS ve hedef taban puanı girin.', true);
+        if (!silent) showToast('Ek Madde-1 kontrolü için geçerli YKS ve hedef taban puanı girin.', true);
         return;
       }
     } else {
-      currentSemester = parseTrNumberStrict(byId('cYgSem').value);
-      gano4 = parseTrNumberStrict(byId('cYgGano').value);
+      currentSemester = parseTrNumberStrict(byId('cYgSem')?.value);
+      gano4 = parseTrNumberStrict(byId('cYgGano')?.value);
       if (Number.isNaN(currentSemester) || Number.isNaN(gano4)) {
-        showToast('GANO yatay geçiş kontrolü için geçerli yarıyıl ve GANO değeri girin.', true);
+        if (!silent) showToast('GANO yatay geçiş kontrolü için geçerli yarıyıl ve GANO değeri girin.', true);
         return;
       }
     }
@@ -1824,29 +2207,29 @@
         gano4,
         studentYksScore,
         targetBaseScore,
-        usedEkMadde1Before: byId('cYgUsedBefore').checked,
-        hasDisciplinaryPenalty: byId('cYgDisc').checked
+        usedEkMadde1Before: !!byId('cYgUsedBefore')?.checked,
+        hasDisciplinaryPenalty: !!byId('cYgDisc')?.checked
       });
       renderCalcResult('calcYatayResult', res);
     } catch (err) {
-      showToast('Hesaplama hatası: ' + err.message, true);
+      if (!silent) showToast('Hesaplama hatası: ' + err.message, true);
     }
   }
 
-  async function runCalcYok() {
-    const val = parseTrNumberStrict(byId('cYokVal').value);
+  async function runCalcYok(silent = false) {
+    const val = parseTrNumberStrict(byId('cYokVal')?.value);
     if (Number.isNaN(val)) {
-      showToast('Lütfen dönüştürülecek geçerli bir not değeri girin (örn: 3,00 veya 76,66).', true);
+      if (!silent) showToast('Lütfen dönüştürülecek geçerli bir not değeri girin (örn: 3,00 veya 76,66).', true);
       return;
     }
     try {
       const res = await invokeHost('convertYokGrade', {
-        direction: byId('cYokDir').value,
+        direction: byId('cYokDir')?.value || '4to100',
         value: val
       });
       renderCalcResult('calcYokResult', res);
     } catch (err) {
-      showToast('Dönüşüm hatası: ' + err.message, true);
+      if (!silent) showToast('Dönüşüm hatası: ' + err.message, true);
     }
   }
 
@@ -1863,7 +2246,7 @@
         <ul class="calc-kv-list">${kvHtml}</ul>
         <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--card-border);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
           <small style="color:var(--fsm-muted);font-weight:600;">Dayanak: ${escapeHtml(res.legalBasis || '')}</small>
-          <button type="button" class="btn btn-outline btn-xs calc-copy-btn">${svgIco('copy', 'ico-xs')}<span>Sonucu Kopyala</span></button>
+          <button type="button" class="btn btn-teal-soft btn-sm calc-copy-btn">${svgIco('copy', 'ico-xs')}<span>Sonucu Kopyala</span></button>
         </div>
       </div>
     `;
@@ -1872,14 +2255,12 @@
         const txt = `${res.calculatorName}\nKarar: ${res.summaryTitle}\n\n${stripMarkdownForEmail(res.explanationMarkdown || '')}\nDayanak: ${res.legalBasis}`;
         await invokeHost('copyText', { text: txt, enforceGuard: false });
         showToast('Hesaplama sonucu kopyalandı.');
-      } catch (err) {
-        showToast('Kopyalama hatası: ' + err.message, true);
-      }
+      } catch (err) { showToast('Kopyalama hatası: ' + err.message, true); }
     });
   }
 
   // =========================================================================
-  // Right Rail (FSMVÜ-Prioritized Announcements + Local TSİ Upcoming Dates)
+  // Right Rail (Newest-First Sorted Announcements + Local TSİ Upcoming Dates)
   // =========================================================================
   function getLocalTodayIso() {
     const d = new Date();
@@ -1895,6 +2276,16 @@
     return Math.round((t.getTime() - b.getTime()) / 86400000);
   }
 
+  function parseAnnouncementTimestamp(a) {
+    if (a && a.dateIso) {
+      const t = Date.parse(a.dateIso);
+      if (!Number.isNaN(t)) return t;
+    }
+    const m = String(a?.dateDisplay || '').match(/(\d{2})\.(\d{2})\.(\d{4})/);
+    if (m) return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1])).getTime();
+    return 0;
+  }
+
   function renderRightRail() {
     const datesBox = byId('railUpcomingDates');
     const cal = (state.bootstrap?.calendar?.events || []).slice().sort((a, b) =>
@@ -1907,19 +2298,18 @@
       datesBox.innerHTML = upcoming.map((ev) => {
         const diffDays = diffDaysLocal(ev.start_date || today, today);
         const tag = diffDays <= 0 ? 'Devam Ediyor' : `${diffDays} gün kaldı`;
-        return `<div class="rail-date-item"><div class="rail-date-dt">${escapeHtml(ev.display_date)}</div><div class="rail-date-t">${escapeHtml(ev.title)}</div><div class="rail-date-sub">${tag}</div></div>`;
+        return `<div class="rail-date-item"><div class="rail-date-dt">${escapeHtml(ev.display_date)}</div><div class="rail-date-t">${escapeHtml(normalizeInstitutionalUnitTr(ev.title))}</div><div class="rail-date-sub">${tag}</div></div>`;
       }).join('');
     }
 
     const annsBox = byId('railLatestAnns');
-    const allAnns = state.bootstrap?.announcements || [];
-    const fsmFirst = [
-      ...allAnns.filter((a) => a.sourceBoard === 'Öğrenci İşleri' || a.sourceBoard === 'FSMVÜ Genel'),
-      ...allAnns.filter((a) => a.sourceBoard !== 'Öğrenci İşleri' && a.sourceBoard !== 'FSMVÜ Genel')
-    ].slice(0, 4);
+    const allAnns = (state.bootstrap?.announcements || []).slice().sort((a, b) =>
+      parseAnnouncementTimestamp(b) - parseAnnouncementTimestamp(a)
+    );
+    const latest = allAnns.slice(0, 4);
 
     if (annsBox) {
-      annsBox.innerHTML = fsmFirst.map((a) => `
+      annsBox.innerHTML = latest.map((a) => `
         <div class="rail-date-item clickable" data-ann-id="${escapeHtml(a.id)}">
           <div class="rail-date-dt">${escapeHtml(a.dateDisplay)} · ${escapeHtml(a.sourceBoard)}</div>
           <div class="rail-date-t">${escapeHtml(decodeHtmlEntitiesDeep(a.title))}</div>
@@ -1934,13 +2324,82 @@
   }
 
   // =========================================================================
-  // Announcements (Semantic Top Strip, Max 3 Cols, Clickable Cards)
+  // Announcements (3-Col, Clean Turkish Case, Zero Duplicate Summary)
   // =========================================================================
-  function getBoardTone(board) {
-    if (board === 'Öğrenci İşleri') return 'red';
-    if (board === 'YÖK') return 'blue';
-    if (board === 'Resmî Gazete') return 'gold';
-    return 'petrol';
+  function titleCaseTrPhrase(phrase) {
+    const lowerWords = new Set(['ve', 'ile', 'veya', 'ya', 'da', 'de', 'için', 'üzere']);
+    return phrase.split(/(\s+|[,/()-])/).map((tok, i) => {
+      if (!tok || /^[\s,/()-]+$/.test(tok)) return tok;
+      const low = tok.toLocaleLowerCase('tr-TR');
+      if (i > 0 && lowerWords.has(low)) return low;
+      return low.charAt(0).toLocaleUpperCase('tr-TR') + low.slice(1);
+    }).join('');
+  }
+
+  function toReadableSentenceCaseTr(text) {
+    const clean = String(text || '').trim();
+    if (!clean) return '';
+    const letters = clean.replace(/[^A-Za-zÇĞİÖŞÜçğıöşü]/g, '');
+    if (letters.length < 18) return clean;
+    const upperCount = (clean.match(/[A-ZÇĞİÖŞÜ]/g) || []).length;
+    if (upperCount / letters.length < 0.72) return clean;
+
+    const lowered = clean.toLocaleLowerCase('tr-TR');
+    let out = lowered.replace(/(^|[.!?]\s+)([a-zçğıöşü])/gu, (m, p1, p2) => p1 + p2.toLocaleUpperCase('tr-TR'));
+
+    // Restore institutional units (Faculty / Institute / Department / Directorate / Exam phrases)
+    out = out.replace(
+      /(?:[a-zçğıöşü,]+(?:\s+(?:ve|ile|veya))?\s+){1,6}(?:fakültesi|enstitüsü|meslek yüksekokulu|yüksekokulu|konservatuvarı|bölümü|programı|anabilim dalı|direktörlüğü|başkanlığı|rektörlüğü)/giu,
+      (m) => titleCaseTrPhrase(m)
+    );
+
+    const properFixes = [
+      [/\bt\.c\./gi, 'T.C.'],
+      [/fatih sultan mehmet vakıf üniversitesi/giu, 'Fatih Sultan Mehmet Vakıf Üniversitesi'],
+      [/\btürkiye cumhuriyeti\b/giu, 'Türkiye Cumhuriyeti'],
+      [/\btürkiye\b/giu, 'Türkiye'],
+      [/\btürk\b/giu, 'Türk'],
+      [/\bcumhuriyeti\b/giu, 'Cumhuriyeti'],
+      [/\bfsmvü\b/giu, 'FSMVÜ'],
+      [/\byökdil\b/giu, 'YÖKDİL'],
+      [/\byök\b/giu, 'YÖK'],
+      [/\bösym\b/giu, 'ÖSYM'],
+      [/\bdgs\b/giu, 'DGS'],
+      [/\byks\b/giu, 'YKS'],
+      [/\bales\b/giu, 'ALES'],
+      [/\byds\b/giu, 'YDS'],
+      [/\bkpss\b/giu, 'KPSS'],
+      [/\b\u00F6idb\b/giu, 'Öğrenci İşleri Direktörlüğü'],
+      [/\bçap\b/giu, 'ÇAP'],
+      [/\buzem\b/giu, 'UZEM'],
+      [/\btümer\b/giu, 'TÜMER'],
+      [/\bobs\b/giu, 'OBS'],
+      [/\bebys\b/giu, 'EBYS'],
+      [/\bkvkk\b/giu, 'KVKK'],
+      [/\bgano\b/giu, 'GANO'],
+      [/\bagno\b/giu, 'AGNO'],
+      [/\bakts\b/giu, 'AKTS'],
+      [/\bmyo\b/giu, 'MYO'],
+      [/\bmyp\b/giu, 'MYP'],
+      [/\byös\b/giu, 'YÖS'],
+      [/\be-devlet\b/giu, 'e-Devlet'],
+      [/\berasmus\+/giu, 'Erasmus+'],
+      [/\berasmus\b/giu, 'Erasmus'],
+      [/\bfarabi\b/giu, 'Farabi'],
+      [/\bmevlana\b/giu, 'Mevlana'],
+      [/\bresmî gazete\b/giu, 'Resmî Gazete'],
+      [/\bresmi gazete\b/giu, 'Resmî Gazete'],
+      [/\bistanbul\b/giu, 'İstanbul'],
+      [/\bankara\b/giu, 'Ankara'],
+      [/\btopkapı\b/giu, 'Topkapı'],
+      [/\bhaliç\b/giu, 'Haliç'],
+      [/\büsküdar\b/giu, 'Üsküdar'],
+      [/\batik valide\b/giu, 'Atik Valide'],
+      [/\bçamlıca\b/giu, 'Çamlıca'],
+      [/\b(ocak|şubat|mart|nisan|mayıs|haziran|temmuz|ağustos|eylül|ekim|kasım|aralık)\b/giu, (m) => m.charAt(0).toLocaleUpperCase('tr-TR') + m.slice(1).toLocaleLowerCase('tr-TR')]
+    ];
+    for (const [rx, rep] of properFixes) out = out.replace(rx, rep);
+    return out;
   }
 
   async function handleManualSyncAnnouncements() {
@@ -1949,13 +2408,13 @@
       const r = await invokeHost('syncAnnouncements');
       if (r.bootstrap) applyBootstrap(r.bootstrap, false);
       showToast(r.message || 'Duyurular güncellendi.');
-    } catch (err) {
-      showToast(err.message, true);
-    }
+    } catch (err) { showToast(err.message, true); }
   }
 
   function renderAnnouncementsView() {
-    const items = state.bootstrap?.announcements || [];
+    const items = (state.bootstrap?.announcements || []).slice().sort((a, b) =>
+      parseAnnouncementTimestamp(b) - parseAnnouncementTimestamp(a)
+    );
     setText('annSyncMeta', `Son güncelleme: ${state.bootstrap?.announcementsLastSync || 'Henüz yok'} · ${items.length} doğrulanmış yükseköğretim duyurusu.`);
 
     const boards = ['Tümü', 'Öğrenci İşleri', 'FSMVÜ Genel', 'YÖK', 'Resmî Gazete'];
@@ -1984,21 +2443,29 @@
     const frag = document.createDocumentFragment();
     filtered.forEach((a) => {
       const titleClean = decodeHtmlEntitiesDeep(a.title);
-      const summaryClean = decodeHtmlEntitiesDeep(a.summary || '');
+      const summaryRaw = toReadableSentenceCaseTr(decodeHtmlEntitiesDeep(a.summary || ''));
+      const sameAsTitle = normalizeTr(summaryRaw) === normalizeTr(titleClean) || normalizeTr(summaryRaw).startsWith(normalizeTr(titleClean)) && summaryRaw.length <= titleClean.length + 12;
+      const summaryHtml = (!sameAsTitle && summaryRaw)
+        ? `<p>${escapeHtml(truncateAtWord(summaryRaw, 165))}</p>`
+        : '<p style="flex:1;"></p>';
+
       const card = document.createElement('article');
       card.className = 'ann-card';
+      card.tabIndex = 0;
+      card.setAttribute('role', 'button');
+      card.setAttribute('aria-label', titleClean);
       card.dataset.board = a.sourceBoard || '';
       card.innerHTML = `
         <div class="ann-card-top">
-          <span class="cat-badge" data-tone="${getBoardTone(a.sourceBoard)}">${escapeHtml(a.sourceBoard)}</span>
+          <span class="ann-source-tag"><span class="source-dot" data-board="${escapeHtml(a.sourceBoard)}"></span>${escapeHtml(a.sourceBoard)}</span>
           <span class="ann-date">${escapeHtml(a.dateDisplay)}</span>
         </div>
         <h4>${escapeHtml(titleClean)}</h4>
-        <p>${escapeHtml(truncateAtWord(summaryClean, 170))}</p>
+        ${summaryHtml}
         <div class="ann-card-foot">
-          <button type="button" class="btn btn-teal btn-sm ann-open">Oku</button>
-          <div class="btn-group-wrap">
-            <button type="button" class="link-btn ann-ask">Asistana Sor</button>
+          <button type="button" class="card-action-link muted ann-ask">Danışmana Aktar</button>
+          <div class="btn-group-wrap" style="gap:4px;">
+            <button type="button" class="card-action-link ann-open"><span>Oku</span>${svgIco('arrow-right', 'ico-xs')}</button>
             ${a.url ? `<button type="button" class="btn btn-outline btn-icon-xs ann-ext" title="Resmî sayfada aç">${svgIco('external', 'ico-xs')}</button>` : ''}
           </div>
         </div>
@@ -2006,6 +2473,12 @@
       card.addEventListener('click', (e) => {
         if (e.target.closest('button')) return;
         openAnnouncementDrawer(a);
+      });
+      card.addEventListener('keydown', (e) => {
+        if ((e.key === 'Enter' || e.key === ' ') && e.target === card) {
+          e.preventDefault();
+          openAnnouncementDrawer(a);
+        }
       });
       card.querySelector('.ann-open')?.addEventListener('click', (e) => { e.stopPropagation(); openAnnouncementDrawer(a); });
       card.querySelector('.ann-ask')?.addEventListener('click', (e) => {
@@ -2025,11 +2498,12 @@
   }
 
   function wrapAnnouncementHtmlSandboxed(item) {
-    const bg = state.darkMode ? '#15202A' : '#FFFFFF';
-    const fg = state.darkMode ? '#EDF3F7' : '#0B1B24';
+    const bg = state.darkMode ? '#111C22' : '#FFFFFF';
+    const fg = state.darkMode ? '#F2F5F6' : '#02141C';
     const border = state.darkMode ? 'rgba(255,255,255,0.12)' : '#CBD5E1';
-    const thBg = state.darkMode ? '#111B24' : '#F5F8FA';
-    const linkCol = state.darkMode ? '#67D3EB' : '#0F4C5C';
+    const thBg = state.darkMode ? '#0E181E' : '#F4F7FA';
+    const linkCol = state.darkMode ? '#6FD9EC' : '#006580';
+    const scrollThumb = state.darkMode ? 'rgba(255,255,255,0.16)' : 'rgba(0,101,128,0.20)';
 
     const bodyHtml = item.htmlContent
       ? item.htmlContent
@@ -2052,8 +2526,12 @@
 <html lang="tr">
 <head>
 <meta charset="UTF-8" />
+<meta name="referrer" content="no-referrer" />
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src https: http: data:;" />
 <style>
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: ${scrollThumb}; border-radius: 99px; }
   body { margin: 22px 26px; font-family: 'Inter', 'Segoe UI', sans-serif; font-size: 14px; line-height: 1.7; color: ${fg}; background: ${bg}; word-break: break-word; }
   h1,h2,h3,h4 { color: ${linkCol}; margin: 14px 0 8px; }
   a { color: ${linkCol}; font-weight: 600; }
@@ -2091,7 +2569,7 @@
   }
 
   // =========================================================================
-  // Mevzuat Kütüphanesi (5 Main Pills + Other Dropdown + Semantic Norm Colors)
+  // Mevzuat Kütüphanesi (3-Col, Full-Card Click + 'Aç' + 'Danışmana Aktar' + 'Klasörde Göster')
   // =========================================================================
   function getDocNormKey(doc) {
     const hay = `${doc.normLevel || ''} ${doc.category || ''}`;
@@ -2117,7 +2595,6 @@
       }));
     }
 
-    // Remaining sub-categories go into the clean 'Diğer Kategoriler ▾' dropdown
     const allCats = Array.from(new Set(docs.map((d) => d.category).filter(Boolean)));
     const otherCats = allCats.filter((c) => !LIB_MAIN_GROUPS.slice(1).some((g) => g.match(c)));
     const otherSel = byId('libOtherCatSelect');
@@ -2154,6 +2631,9 @@
     filtered.forEach((d) => {
       const card = document.createElement('article');
       card.className = 'doc-card';
+      card.tabIndex = 0;
+      card.setAttribute('role', 'button');
+      card.setAttribute('aria-label', d.title || 'Mevzuat belgesi');
       const displayType = String(d.fileType || '').toUpperCase() === 'MD' ? 'METİN' : String(d.fileType || 'BELGE').toUpperCase();
       const normKey = getDocNormKey(d);
       card.innerHTML = `
@@ -2163,12 +2643,14 @@
         </div>
         <h4>${escapeHtml(d.title)}</h4>
         <p>${escapeHtml(truncateAtWord(d.summary || '', 155))}</p>
-        <div class="doc-card-meta">${d.pageCount || 1} sayfa · ${Math.max(1, Math.round((d.sizeBytes || 0) / 1024))} KB</div>
         <div class="doc-card-actions">
-          <button type="button" class="btn btn-teal btn-sm doc-open-btn">Belgeyi Aç</button>
-          <div class="btn-group-wrap">
-            <button type="button" class="btn btn-outline btn-icon-xs doc-ext-btn" title="Dış programda aç">${svgIco('folder', 'ico-xs')}</button>
-            ${d.sourceUrl ? `<button type="button" class="btn btn-outline btn-icon-xs doc-url-btn" title="Resmî link">${svgIco('external', 'ico-xs')}</button>` : ''}
+          <span class="doc-foot-meta">${d.pageCount || 1} sayfa · ${escapeHtml(displayType)}</span>
+          <div class="doc-foot-actions">
+            <button type="button" class="card-action-link doc-open-btn"><span>Aç</span>${svgIco('arrow-right', 'ico-xs')}</button>
+            <div class="doc-foot-actions-right">
+              <button type="button" class="card-action-link muted doc-ask-btn">Danışmana Aktar</button>
+              <button type="button" class="card-action-link muted doc-ext-btn" title="Belgeyi dış programda / klasörde aç">Klasörde Göster</button>
+            </div>
           </div>
         </div>
       `;
@@ -2176,9 +2658,23 @@
         if (e.target.closest('button')) return;
         openLibraryDoc(d.id);
       });
+      card.addEventListener('keydown', (e) => {
+        if ((e.key === 'Enter' || e.key === ' ') && e.target === card) {
+          e.preventDefault();
+          openLibraryDoc(d.id);
+        }
+      });
       card.querySelector('.doc-open-btn')?.addEventListener('click', (e) => { e.stopPropagation(); openLibraryDoc(d.id); });
-      card.querySelector('.doc-ext-btn')?.addEventListener('click', (e) => { e.stopPropagation(); invokeHost('openDocumentExternal', { docId: d.id }).catch((err) => showToast(err.message, true)); });
-      card.querySelector('.doc-url-btn')?.addEventListener('click', (e) => { e.stopPropagation(); invokeHost('openUrl', { url: d.sourceUrl }).catch(() => {}); });
+      card.querySelector('.doc-ask-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        switchTab('asistan');
+        byId('chatInput').value = `"${d.title}" belgesindeki temel kuralları ve önemli maddeleri özetler misin?`;
+        sendChatQuestion();
+      });
+      card.querySelector('.doc-ext-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        invokeHost('openDocumentExternal', { docId: d.id }).catch((err) => showToast(err.message, true));
+      });
       frag.appendChild(card);
     });
     grid.innerHTML = '';
@@ -2197,15 +2693,12 @@
       banner.innerHTML = `<strong>${svgIco('search', 'ico-xs')} "${escapeHtml(q)}" için ${hits.length} canlı eşleşme:</strong> ` +
         hits.slice(0, 5).map((h) => `<button type="button" class="inline-cite-btn" data-docid="${escapeHtml(h.docId)}" data-kind="${escapeHtml(h.kind)}">${escapeHtml(decodeHtmlEntitiesDeep(h.title))}</button>`).join(' ');
       banner.querySelectorAll('.inline-cite-btn').forEach((b) => b.addEventListener('click', () => {
-        if (b.dataset.kind === 'calendar') {
-          switchTab('takvim');
-        } else if (b.dataset.kind === 'announcement') {
+        if (b.dataset.kind === 'calendar') switchTab('takvim');
+        else if (b.dataset.kind === 'announcement') {
           const ann = (state.bootstrap?.announcements || []).find((a) => a.id === b.dataset.docid);
           if (ann) openAnnouncementDrawer(ann);
           else switchTab('duyurular');
-        } else {
-          openLibraryDoc(b.dataset.docid);
-        }
+        } else openLibraryDoc(b.dataset.docid);
       }));
     } catch { banner.style.display = 'none'; }
   }
@@ -2238,9 +2731,7 @@
       try {
         const r = await invokeHost('readDocument', { docId: doc.id });
         txt.textContent = r.content || '';
-      } catch (err) {
-        txt.textContent = 'Belge okunamadı: ' + err.message;
-      }
+      } catch (err) { txt.textContent = 'Belge okunamadı: ' + err.message; }
     }
 
     byId('drawerOpenExternalBtn').style.display = 'inline-flex';
@@ -2258,8 +2749,52 @@
   }
 
   // =========================================================================
-  // 2026–2027 Akademik Takvim (Single Strip + Petrol Table Header + Zebra)
+  // 2026–2027 Akademik Takvim (Clean Dates + Sub-Bullets + Micro Badges)
   // =========================================================================
+  function formatCalendarDateHtml(displayDate) {
+    const raw = String(displayDate || '').trim();
+    const parts = raw.split(/\s*[–—-]\s*/);
+    if (parts.length === 2 && raw.length > 16) {
+      return `<div class="cal-date-cell"><strong>${escapeHtml(parts[0])}</strong><span class="cal-date-end">– ${escapeHtml(parts[1])}</span></div>`;
+    }
+    return `<div class="cal-date-cell"><strong>${escapeHtml(raw)}</strong></div>`;
+  }
+
+  function normalizeInstitutionalUnitTr(text) {
+    let s = String(text ?? '');
+    if (!s) return '';
+    s = s.replace(/\b\u00D6\u0130DB[\u2019']ye\b/giu, 'Öğrenci İşleri Direktörlüğüne');
+    s = s.replace(/\b\u00D6\u0130DB[\u2019']nin\b/giu, 'Öğrenci İşleri Direktörlüğünün');
+    s = s.replace(/\b\u00D6\u0130DB[\u2019']den\b/giu, 'Öğrenci İşleri Direktörlüğünden');
+    s = s.replace(/\b\u00D6\u0130DB[\u2019']de\b/giu, 'Öğrenci İşleri Direktörlüğünde');
+    s = s.replace(/\b\u00D6\u0130DB\s+\u0130\u015Flemi\b/giu, 'Direktörlük İşlemi');
+    s = s.replace(/\b\u00D6\u011Frenci\s+\u0130\u015Fleri\s+Daire\s+Ba\u015Fkanl\u0131\u011F\u0131\b/giu, 'Öğrenci İşleri Direktörlüğü');
+    s = s.replace(/\b\u00D6\u0130DB\b/giu, 'Öğrenci İşleri Direktörlüğü');
+    return s;
+  }
+
+  function buildCalendarTypePill(titleNorm) {
+    if (/resmi tatil|bayram|yilbasi|zafer|cumhuriyet|genclik|egemenlik/.test(titleNorm))
+      return '<span class="cal-type-pill">Resmî Tatil</span>';
+    if (/ust yazi|direktorluk|ogrenci isleri direktorlugu|\u006fidb|imzali sinav|teslim|komisyon|notlarin ilan/.test(titleNorm))
+      return '<span class="cal-type-pill">Direktörlük İşlemi</span>';
+    if (/sinav|butunleme|final|vize|ek sinav|tek ders/.test(titleNorm))
+      return '<span class="cal-type-pill">Sınav</span>';
+    if (/ders kayit|ekle|birak|kayit yenileme|danisman.*onay/.test(titleNorm))
+      return '<span class="cal-type-pill">Ders Kayıt</span>';
+    return '';
+  }
+
+  function formatCalendarTitleHtml(title, titleNorm) {
+    const pill = buildCalendarTypePill(titleNorm);
+    const clean = normalizeInstitutionalUnitTr(String(title || '').trim());
+    const multiParts = clean.split(/\s+-\s+/).map((p) => p.replace(/^-\s*/, '').trim()).filter((p) => p.length >= 6);
+    if (multiParts.length >= 2) {
+      return `${pill ? `<div style="margin-bottom:3px;">${pill}</div>` : ''}<ul class="cal-sublist">${multiParts.map((p) => `<li>${escapeHtml(p)}</li>`).join('')}</ul>`;
+    }
+    return `<span class="cal-title-main">${escapeHtml(clean)}</span>${pill}`;
+  }
+
   function renderCalendarView() {
     const cal = state.bootstrap?.calendar;
     if (!cal) return;
@@ -2299,9 +2834,9 @@
         if (onlyGradOrPrep) return false;
       }
 
-      const isOidbInternal = /ust yazi|oidb|imzali sinav|teslim|komisyon|notlarin ilan|danisman.*onay/.test(titleNorm);
-      if (audF === 'oidb' && !isOidbInternal) return false;
-      if (audF === 'ogrenci' && isOidbInternal) return false;
+      const isDirectorateInternal = /ust yazi|direktorluk|ogrenci isleri direktorlugu|\u006fidb|imzali sinav|teslim|komisyon|notlarin ilan|danisman.*onay/.test(titleNorm);
+      if (audF === 'direktorluk' && !isDirectorateInternal) return false;
+      if (audF === 'ogrenci' && isDirectorateInternal) return false;
 
       if (q && !tNorm.includes(q) && !normalizeTr(e.display_date || '').includes(q)) return false;
       return true;
@@ -2320,21 +2855,21 @@
     rows.forEach((e) => {
       const tr = document.createElement('tr');
       const endDt = e.end_date || e.start_date;
+      const titleNorm = normalizeTr(e.title);
       let statusHtml = '';
       if (endDt < today) statusHtml = '<span class="st-pill past">Tamamlandı</span>';
       else if (e.start_date <= today) statusHtml = '<span class="st-pill active">Devam Ediyor</span>';
       else {
         const days = diffDaysLocal(e.start_date, today);
-        statusHtml = `<span class="st-pill ${days < 15 ? 'soon-hot' : 'soon'}">${days} gün kaldı</span>`;
+        const cls = days <= 3 ? 'soon-urgent' : (days <= 14 ? 'soon-hot' : 'soon');
+        statusHtml = `<span class="st-pill ${cls}">${days} gün kaldı</span>`;
       }
-      tr.innerHTML = `<td><strong>${escapeHtml(e.display_date)}</strong></td><td>${escapeHtml(e.title)}</td><td>${escapeHtml(e.period)}</td><td>${statusHtml}</td><td><button type="button" class="btn btn-outline btn-xs ics-one">Takvime Ekle</button></td>`;
+      tr.innerHTML = `<td>${formatCalendarDateHtml(e.display_date)}</td><td>${formatCalendarTitleHtml(e.title, titleNorm)}</td><td>${escapeHtml(e.period)}</td><td>${statusHtml}</td><td><button type="button" class="btn btn-outline btn-xs ics-one">Takvime Ekle</button></td>`;
       tr.querySelector('.ics-one')?.addEventListener('click', async () => {
         try {
           const r = await invokeHost('saveIcsFile', { content: buildIcs([e]), fileName: `FSMVU_${e.start_date}.ics` });
           if (r && !r.cancelled) showToast('Takvim dosyası (.ics) kaydedildi.');
-        } catch (err) {
-          showToast('Takvim kaydı dışa aktarılamadı: ' + err.message, true);
-        }
+        } catch (err) { showToast('Takvim kaydı dışa aktarılamadı: ' + err.message, true); }
       });
       frag.appendChild(tr);
     });
@@ -2350,9 +2885,7 @@
     try {
       const r = await invokeHost('saveIcsFile', { content: buildIcs(events), fileName: 'FSMVU_Akademik_Takvim_2026_2027.ics' });
       if (r && !r.cancelled) showToast(`${events.length} takvim kaydı .ics dosyasına kaydedildi.`);
-    } catch (err) {
-      showToast('Takvim dışa aktarılamadı: ' + err.message, true);
-    }
+    } catch (err) { showToast('Takvim dışa aktarılamadı: ' + err.message, true); }
   }
 
   function addDaysIso(isoStr, days) {
@@ -2366,28 +2899,22 @@
   }
 
   function escapeIcsText(s) {
-    return String(s ?? '')
-      .replace(/\\/g, '\\\\')
-      .replace(/\r?\n/g, '\\n')
-      .replace(/;/g, '\\;')
-      .replace(/,/g, '\\,');
+    return String(s ?? '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/;/g, '\\;').replace(/,/g, '\\,');
   }
 
   function buildIcs(events) {
     const dtStamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
-    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//FSMVU OIDB//Mevzuat Asistani//TR'];
+    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//FSMVU Ogrenci Isleri Direktorlugu//Mevzuat Asistani//TR'];
     events.forEach((e) => {
       const sIso = e.start_date || '2026-09-01';
       const eIso = e.end_date || sIso;
-      const sVal = sIso.replace(/-/g, '');
-      const endVal = addDaysIso(eIso, 1);
       lines.push(
         'BEGIN:VEVENT',
         `UID:${e.id}@fsm.edu.tr`,
         `DTSTAMP:${dtStamp}`,
-        `DTSTART;VALUE=DATE:${sVal}`,
-        `DTEND;VALUE=DATE:${endVal}`,
-        `SUMMARY:${escapeIcsText(e.title || '')}`,
+        `DTSTART;VALUE=DATE:${sIso.replace(/-/g, '')}`,
+        `DTEND;VALUE=DATE:${addDaysIso(eIso, 1)}`,
+        `SUMMARY:${escapeIcsText(normalizeInstitutionalUnitTr(e.title || ''))}`,
         'END:VEVENT'
       );
     });
@@ -2420,9 +2947,7 @@
         const r = await invokeHost('deleteUserDoc', { docId: b.dataset.id });
         if (r.bootstrap) applyBootstrap(r.bootstrap, false);
         showToast('Yerel belge silindi.');
-      } catch (err) {
-        showToast('Silme hatası: ' + err.message, true);
-      }
+      } catch (err) { showToast('Silme hatası: ' + err.message, true); }
     }));
   }
 
@@ -2431,10 +2956,7 @@
     if (!dz) return;
     dz.addEventListener('click', () => byId('srcImportFilesBtn')?.click());
     dz.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        byId('srcImportFilesBtn')?.click();
-      }
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); byId('srcImportFilesBtn')?.click(); }
     });
     ['dragenter', 'dragover'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add('dragover'); }));
     ['dragleave', 'drop'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove('dragover'); }));
@@ -2442,10 +2964,7 @@
       const files = Array.from(e.dataTransfer?.files || []);
       if (files.length === 0) return;
       const oversized = files.find((f) => f.size > 25 * 1024 * 1024);
-      if (oversized) {
-        showToast(`"${oversized.name}" dosyası 25 MB sınırını aşıyor.`, true);
-        return;
-      }
+      if (oversized) return showToast(`"${oversized.name}" dosyası 25 MB sınırını aşıyor.`, true);
       try {
         const encoded = await Promise.all(files.map((f) => new Promise((res, rej) => {
           const fr = new FileReader();
@@ -2455,9 +2974,7 @@
         })));
         const r = await invokeHost('importDroppedFiles', { category: byId('importCategoryInput')?.value || 'Yönergeler', files: encoded });
         handleImportFeedback(r);
-      } catch (err) {
-        showToast('Sürükle-bırak hatası: ' + err.message, true);
-      }
+      } catch (err) { showToast('Sürükle-bırak hatası: ' + err.message, true); }
     });
   }
 
@@ -2472,7 +2989,7 @@
   }
 
   // =========================================================================
-  // External KVKK Masker
+  // External KVKK Masker (Full-Width Empty Vault Box Fix)
   // =========================================================================
   async function runExternalKvkkMask(explicitExtraTerm = '') {
     const text = byId('kvkkInput')?.value || '';
@@ -2486,9 +3003,7 @@
       state.kvkkLastVault = res.vault || {};
       setText('kvkkStats', `${res.maskedItemCount || 0} bilgi yerelde gizlendi (${(res.categoriesDetected || []).join(', ') || 'Temiz'}).`);
       renderKvkkVaultFields();
-    } catch (err) {
-      showToast(err.message, true);
-    }
+    } catch (err) { showToast(err.message, true); }
   }
 
   function renderKvkkVaultFields() {
@@ -2496,7 +3011,7 @@
     if (!grid) return;
     const entries = Object.entries(state.kvkkLastVault || {});
     if (entries.length === 0) {
-      grid.innerHTML = '<div class="field-hint">Henüz geçici bellekte gizlenmiş veri yok. Yukarıdan metin gizlediğinizde alanlar burada oluşur.</div>';
+      grid.innerHTML = '<div class="vault-empty-box">Henüz geçici bellekte gizlenmiş veri yok. Yukarıdan metin gizlediğinizde geri yerleştirme alanları burada otomatik oluşur.</div>';
       return;
     }
     grid.innerHTML = entries.map(([token, val]) => `
@@ -2515,9 +3030,7 @@
       byId('kvkkRestoredOutput').value = res.text || '';
       if (res.guard && !res.guard.isClean) showToast(res.guard.warningMessage, true);
       else showToast('Gerçek veriler yerelde başarıyla yerleştirildi.');
-    } catch (err) {
-      showToast(err.message, true);
-    }
+    } catch (err) { showToast(err.message, true); }
   }
 
   // =========================================================================
@@ -2525,8 +3038,7 @@
   // =========================================================================
   function populateSettingsForm(s, force = false) {
     if (force || !state.settingsDirty) {
-      const normPerf = s.perfMode === 'full' ? 'standard' : (s.perfMode || state.perfMode || 'standard');
-      if (byId('setPerfMode')) byId('setPerfMode').value = normPerf;
+      if (byId('setPerfMode')) byId('setPerfMode').value = s.perfMode === 'lite' ? 'lite' : 'standard';
       if (byId('setAiProvider')) byId('setAiProvider').value = s.aiProvider || 'gemini';
       if (byId('setGeminiPreset')) byId('setGeminiPreset').value = s.geminiModel || 'gemini-3.5-flash-lite';
       if (byId('setFallbackGeminiPreset')) byId('setFallbackGeminiPreset').value = s.fallbackGeminiModel || 'gemini-4-hydrogen';
@@ -2546,7 +3058,7 @@
       if (byId('sigProfFullName')) byId('sigProfFullName').value = sp.fullName || s.oAuthUserName || '';
       if (byId('sigProfTitle')) byId('sigProfTitle').value = sp.title || 'Öğrenci İşleri Büro Görevlisi';
       if (byId('sigProfDept')) byId('sigProfDept').value = sp.department || 'Öğrenci İşleri Direktörlüğü';
-      if (byId('sigProfCampus')) byId('sigProfCampus').value = sp.campus || 'Haliç Yerleşkesi';
+      if (byId('sigProfCampus')) byId('sigProfCampus').value = sp.campus || 'Topkapı Yerleşkesi';
       if (byId('sigProfPhone')) byId('sigProfPhone').value = sp.phone || '0212 521 81 00';
       if (byId('sigProfExt')) byId('sigProfExt').value = sp.extension || '';
       if (byId('sigProfEmail')) byId('sigProfEmail').value = sp.email || s.oAuthUserEmail || '';
@@ -2590,9 +3102,7 @@
         setSignatureMode(true);
         showToast('İmza görseli yüklendi. Kaydetmeyi unutmayın.');
       }
-    } catch (err) {
-      showToast('Görsel seçilemedi: ' + err.message, true);
-    }
+    } catch (err) { showToast('Görsel seçilemedi: ' + err.message, true); }
   }
 
   function toggleProviderSettingsVisibility() {
@@ -2613,7 +3123,7 @@
       fullName: byId('sigProfFullName')?.value.trim() || '',
       title: byId('sigProfTitle')?.value.trim() || 'Öğrenci İşleri Büro Görevlisi',
       department: byId('sigProfDept')?.value.trim() || 'Öğrenci İşleri Direktörlüğü',
-      campus: byId('sigProfCampus')?.value.trim() || 'Haliç Yerleşkesi',
+      campus: byId('sigProfCampus')?.value.trim() || 'Topkapı Yerleşkesi',
       phone: byId('sigProfPhone')?.value.trim() || '0212 521 81 00',
       extension: byId('sigProfExt')?.value.trim() || '',
       email: byId('sigProfEmail')?.value.trim() || ''
@@ -2645,15 +3155,14 @@
       state.sigDirty = false;
       if (r.bootstrap) applyBootstrap(r.bootstrap, false);
       showToast('Kurumsal e-posta imzanız kaydedildi.');
-    } catch (err) {
-      showToast('İmza kaydedilemedi: ' + err.message, true);
-    }
+    } catch (err) { showToast('İmza kaydedilemedi: ' + err.message, true); }
   }
 
   async function handleSaveSettings() {
     try {
-      const perfMode = byId('setPerfMode')?.value || state.perfMode || 'standard';
+      const perfMode = byId('setPerfMode')?.value === 'lite' ? 'lite' : 'standard';
       const payload = {
+        themeMode: state.themeMode,
         perfMode,
         sidebarCollapsed: state.sidebarCollapsed,
         aiProvider: byId('setAiProvider').value,
@@ -2663,7 +3172,6 @@
         autoSyncAnnouncements: byId('setAutoSyncAnn').checked,
         autoCheckUpdates: byId('setAutoCheckUpdates').checked,
         minimizeToTrayOnClose: byId('setMinimizeToTray').checked,
-        darkMode: state.darkMode,
         staffSignature: collectSignatureProfileFromForm()
       };
       const r = await invokeHost('saveSettings', payload);
@@ -2672,9 +3180,7 @@
       state.sigDirty = false;
       if (r.bootstrap) applyBootstrap(r.bootstrap, true);
       showToast('Ayarlarınız güvenle kaydedildi.');
-    } catch (err) {
-      showToast('Ayarlar kaydedilemedi: ' + err.message, true);
-    }
+    } catch (err) { showToast('Ayarlar kaydedilemedi: ' + err.message, true); }
   }
 
   async function handleTestAiConnection() {
@@ -2698,9 +3204,7 @@
         model
       });
       box.textContent = (r.ok ? 'Doğrulandı: ' : 'Uyarı: ') + r.message;
-    } catch (err) {
-      box.textContent = 'Uyarı: ' + err.message;
-    }
+    } catch (err) { box.textContent = 'Uyarı: ' + err.message; }
   }
 
   async function handleCheckUpdatesManual() {
@@ -2718,7 +3222,9 @@
 
   function showUpdateBanner(upd) {
     state.pendingUpdate = upd;
-    setText('updateBannerTitle', `Yeni Sürüm Hazır: v${upd.latestVersion} (${upd.releaseDate || ''})`);
+    const datePart = (upd.releaseDate || '').trim();
+    const dateSuffix = datePart ? ` (${datePart})` : '';
+    setText('updateBannerTitle', `Yeni kurumsal güncelleme hazır: v${upd.latestVersion || '1.0.0'}${dateSuffix}`);
     setText('updateBannerNotes', (upd.releaseNotes || '').slice(0, 120));
     byId('updateBanner').style.display = 'flex';
   }
@@ -2731,11 +3237,8 @@
     try {
       const r = await invokeHost('installUpdate', {});
       if (!r.ok) showToast(r.message || 'Güncelleme başlatılamadı.', true);
-    } catch (err) {
-      showToast('Güncelleme hatası: ' + err.message, true);
-    } finally {
-      if (btn) btn.disabled = false;
-    }
+    } catch (err) { showToast('Güncelleme hatası: ' + err.message, true); }
+    finally { if (btn) btn.disabled = false; }
   }
 
   function updateProgressUi(pct, dl, tot, status) {
@@ -2743,42 +3246,49 @@
     byId('updateProgressFill').style.width = `${pct}%`;
   }
 
-  function updateEngineStatusUi(s) {
-    const prov = (s.aiProvider || 'local').toLowerCase();
-    const activeCloud = prov !== 'local' && s.hasApiKey;
-    setText('engineStatusTitle', activeCloud ? (prov === 'gemini' ? `Gemini · ${s.geminiModel}` : prov.toUpperCase()) : 'Mevzuat Motoru');
-    setText('engineStatusSub', activeCloud ? (s.hasPersonalApiKey ? 'Kişisel Anahtar Aktif' : 'Kurumsal Anahtar Aktif') : 'Çevrimdışı Hazır');
-  }
-
   function renderQuotaStrip(s, q) {
     const prov = (s.aiProvider || 'local').toLowerCase();
     const activeCloud = prov !== 'local' && s.hasApiKey;
+    const compactBtn = byId('quotaCompactBtn');
     const dot = byId('quotaModeDot');
     const track = byId('quotaBarTrack');
     const fill = byId('quotaBarFill');
     const link = byId('quotaRealLinkBtn');
+    const setTrack = byId('settingsQuotaBarTrack');
+    const setFill = byId('settingsQuotaBarFill');
+    const setLink = byId('settingsQuotaLinkBtn');
     if (dot) dot.classList.remove('warn', 'full');
 
     if (!activeCloud || !q) {
-      setText('quotaCompactText', 'Çevrimdışı');
-      setText('quotaText', 'Çevrimdışı Mevzuat Arama ve Anlık Hazır Cevaplar Aktif');
+      const offlineMsg = 'Çevrimdışı Mevzuat Arama ve Anlık Hazır Cevaplar Aktif';
+      setText('quotaText', offlineMsg);
+      setText('settingsQuotaText', offlineMsg);
+      if (compactBtn) compactBtn.style.display = 'none';
       if (track) track.style.display = 'none';
+      if (setTrack) setTrack.style.display = 'none';
       if (link) link.style.display = 'none';
+      if (setLink) setLink.style.display = 'none';
       return;
     }
+
     const lastTok = (q.lastPromptTokens || 0) + (q.lastOutputTokens || 0);
     const pct = Math.min(100, Math.round((q.usedToday / Math.max(1, q.dailyLimit)) * 100));
-    setText('quotaCompactText', `${q.usedToday}/${q.dailyLimit}`);
-    setText('quotaText', `Bugün: ${q.usedToday}/${q.dailyLimit} mesaj · 1dk: ${q.usedLastMinute}/${q.rpmLimit} · Son yanıt: ${lastTok.toLocaleString('tr-TR')} birim · Yenilenme: ${q.resetCountdownText}`);
+    const detailLine = `Bugün: ${q.usedToday}/${q.dailyLimit} mesaj · 1dk: ${q.usedLastMinute}/${q.rpmLimit} · Son yanıt: ${lastTok.toLocaleString('tr-TR')} birim · Yenilenme: ${q.resetCountdownText}`;
+    setText('quotaText', detailLine);
+    setText('settingsQuotaText', detailLine);
+
+    // Show quota pill on main composer ONLY when >= 80% consumed or rate-limited!
+    const showWarn = !!(q.isExhausted || q.rateLimitedNow || pct >= 80);
+    if (compactBtn) compactBtn.style.display = showWarn ? 'inline-flex' : 'none';
+    setText('quotaCompactText', `Kota Uyarısı: ${q.usedToday}/${q.dailyLimit}`);
     if (dot) {
-      if (q.isExhausted || pct >= 95) dot.classList.add('full');
-      else if (pct >= 75) dot.classList.add('warn');
+      if (q.isExhausted || q.rateLimitedNow || pct >= 95) dot.classList.add('full');
+      else dot.classList.add('warn');
     }
-    if (track && fill) {
-      track.style.display = 'block';
-      fill.style.width = `${pct}%`;
-    }
+    if (track && fill) { track.style.display = 'block'; fill.style.width = `${pct}%`; }
+    if (setTrack && setFill) { setTrack.style.display = 'block'; setFill.style.width = `${pct}%`; }
     if (link) link.style.display = prov === 'gemini' ? 'inline-flex' : 'none';
+    if (setLink) setLink.style.display = prov === 'gemini' ? 'inline-flex' : 'none';
   }
 
   // =========================================================================
@@ -2849,7 +3359,7 @@
     const sel = byId('chatHistorySelect');
     if (!sel) return;
     sel.innerHTML = '<option value="">Sohbet Geçmişi</option>' +
-      state.sessions.map((s) => `<option value="${escapeHtml(s.id)}" ${s.id === state.activeSessionId ? 'selected' : ''}>${escapeHtml(s.title)}</option>`).join('');
+      state.sessions.map((s) => `<option value="${escapeHtml(s.id)}" ${s.id === state.activeSessionId ? 'selected' : ''}>${escapeHtml(truncateAtWord(s.title, 24))}</option>`).join('');
     byId('topClearSessionBtn').style.display = state.activeSessionId ? 'inline-flex' : 'none';
   }
 

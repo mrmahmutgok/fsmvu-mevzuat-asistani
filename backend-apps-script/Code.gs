@@ -1,5 +1,5 @@
 /**
- * Main Web App Entrypoint & Trigger Installer for FSMVÜ ÖİDB 7/24 Cloud Backend.
+ * Main Web App Entrypoint & Trigger Installer for FSMVÜ Öğrenci İşleri Direktörlüğü 7/24 Cloud Backend.
  * Deployed with access: DOMAIN (@fsm.edu.tr only).
  */
 
@@ -10,7 +10,7 @@ function doGet(e) {
     if (action === 'health') {
       return jsonResponse({
         ok: true,
-        service: 'FSMVÜ ÖİDB 7/24 Bulut Arka Ucu',
+        service: 'FSMVÜ Öğrenci İşleri Direktörlüğü 7/24 Bulut Arka Ucu',
         version: '1.0.0',
         serverTime: new Date().toISOString()
       });
@@ -81,7 +81,7 @@ function setupTriggers() {
     .everyMinutes(15)
     .create();
 
-  // 2) Check internal ÖİDB calendar deadlines every weekday morning at 08:30
+  // 2) Check internal Öğrenci İşleri Direktörlüğü calendar deadlines every weekday morning at 08:30
   ScriptApp.newTrigger('checkCalendarDeadlinesDaily')
     .timeBased()
     .atHour(8)

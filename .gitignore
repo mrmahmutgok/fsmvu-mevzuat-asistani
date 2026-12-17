@@ -46,3 +46,4 @@ OcrTemp/
 UpdateStaging/
 MailAttachments/
 WebView2Cache/
+.qa-temp/

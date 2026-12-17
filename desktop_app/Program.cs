@@ -26,6 +26,23 @@ internal static class Program
     private static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
     private static readonly IntPtr HwndBroadcast = new(0xffff);
+    private static readonly object MutexGate = new();
+    private static Mutex? _singleInstanceMutex;
+
+    /// <summary>
+    /// Releases the single-instance mutex immediately before launching the silent Inno Setup updater
+    /// so Setup's AppMutex check never races with process shutdown.
+    /// </summary>
+    public static void ReleaseSingleInstanceMutex()
+    {
+        lock (MutexGate)
+        {
+            if (_singleInstanceMutex is null) return;
+            try { _singleInstanceMutex.ReleaseMutex(); } catch { }
+            try { _singleInstanceMutex.Dispose(); } catch { }
+            _singleInstanceMutex = null;
+        }
+    }
 
     [STAThread]
     private static int Main(string[] args)
@@ -43,17 +60,25 @@ internal static class Program
             a.Equals("--tray", StringComparison.OrdinalIgnoreCase) ||
             a.Equals("--minimized", StringComparison.OrdinalIgnoreCase));
 
-        using var mutex = new Mutex(true, MutexName, out bool isFirstInstance);
+        _singleInstanceMutex = new Mutex(true, MutexName, out bool isFirstInstance);
         if (!isFirstInstance)
         {
+            ReleaseSingleInstanceMutex();
             PostMessage(HwndBroadcast, WmShowExisting, IntPtr.Zero, IntPtr.Zero);
             return 0;
         }
 
-        ApplicationConfiguration.Initialize();
-        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
-        Application.Run(new MainForm(startMinimized));
-        return 0;
+        try
+        {
+            ApplicationConfiguration.Initialize();
+            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+            Application.Run(new MainForm(startMinimized));
+            return 0;
+        }
+        finally
+        {
+            ReleaseSingleInstanceMutex();
+        }
     }
 
     private static async Task<int> RunSelfTest()
@@ -116,12 +141,13 @@ internal static class Program
             // =================================================================
             // TEST 2: Unlabeled Lowercase Turkish Student Name + 3-Word & Hyphenated Names + Mehmet/Fatih/Barış Fix
             // =================================================================
-            var r2 = kvkk.MaskTextIsolated("Merhaba ben semanur yildiz 2340022025 Çocuk Gelişimi mezunuyum.");
+            var r2 = kvkk.MaskTextIsolated("Merhaba ben zeynep kaya 2024000123 Mimarlık mezunuyum.");
             var r2b = kvkk.MaskTextIsolated("Ad Soyad: Mehmet YILMAZ\nMerhaba ben Fatih Demir, arkadaşım Barış Kaya-Öztürk ve Mehmet Ali Yılmaz da başvurdu.");
             Assert(
                 r2.MaskedText.Contains("[AD_SOYAD_1]", StringComparison.Ordinal) &&
                 r2.MaskedText.Contains("[OGRENCI_NO_1]", StringComparison.Ordinal) &&
-                !r2.MaskedText.Contains("semanur", StringComparison.OrdinalIgnoreCase) &&
+                !r2.MaskedText.Contains("zeynep", StringComparison.OrdinalIgnoreCase) &&
+                !r2.MaskedText.Contains("2024000123", StringComparison.Ordinal) &&
                 !r2b.MaskedText.Contains("Mehmet", StringComparison.OrdinalIgnoreCase) &&
                 !r2b.MaskedText.Contains("Fatih", StringComparison.OrdinalIgnoreCase) &&
                 !r2b.MaskedText.Contains("Barış", StringComparison.OrdinalIgnoreCase),
@@ -307,12 +333,12 @@ internal static class Program
             // =================================================================
             // TEST 14 (D4): 'Gönderen: Ad SOYAD <email>' + 'Öğrenci Numaram=...' + International Phone Masking
             // =================================================================
-            var d4Sample = "Gönderen: Örnek ÖĞRENCİ <ornek.ogrenci@stu.fsm.edu.tr>\nAdım Ayşe Demir\nÖğrenci Numaram=2428011011\nTel: +90 (532) 555-44-33";
+            var d4Sample = "Gönderen: Örnek ÖĞRENCİ <ornek.ogrenci@stu.fsm.edu.tr>\nAdım Ayşe Demir\nÖğrenci Numaram=2024000987\nTel: +90 (532) 555-44-33";
             var d4Res = kvkk.MaskTextIsolated(d4Sample);
             Assert(
                 !d4Res.MaskedText.Contains("Örnek ÖĞRENCİ", StringComparison.OrdinalIgnoreCase) &&
                 !d4Res.MaskedText.Contains("Ayşe Demir", StringComparison.OrdinalIgnoreCase) &&
-                !d4Res.MaskedText.Contains("2428011011", StringComparison.Ordinal) &&
+                !d4Res.MaskedText.Contains("2024000987", StringComparison.Ordinal) &&
                 !d4Res.MaskedText.Contains("555-44-33", StringComparison.Ordinal) &&
                 d4Res.MaskedText.Contains("[OGRENCI_NO_", StringComparison.Ordinal) &&
                 d4Res.MaskedText.Contains("[TELEFON_", StringComparison.Ordinal),
@@ -368,6 +394,183 @@ internal static class Program
             Assert(
                 bursCapYear5.VerdictBadge == "Koşullu" && bursCapYear6.VerdictBadge == "Uygun Değil",
                 $"TEST 19 (D18) — Burs ÇAP boundary PASS (completed 4yr={bursCapYear5.VerdictBadge}, completed 5yr/6th year={bursCapYear6.VerdictBadge})");
+
+            // =================================================================
+            // TEST 20: Native Windows System Theme Sync Resolver
+            // =================================================================
+            bool sysDark = SettingsService.IsWindowsDarkTheme();
+            bool themeResolverOk =
+                SettingsService.ResolveEffectiveDarkMode("dark") == true &&
+                SettingsService.ResolveEffectiveDarkMode("light") == false &&
+                SettingsService.ResolveEffectiveDarkMode("system") == sysDark &&
+                SettingsService.ResolveEffectiveDarkMode(null) == sysDark;
+            Assert(themeResolverOk,
+                $"TEST 20 — Windows system theme sync PASS (systemPrefersDark={sysDark})");
+
+            // =================================================================
+            // TEST 21: Mail HTML External Image Preservation + XSS Stripping
+            // =================================================================
+            var mailHtmlSample = "<div><table><tr><td><img src=\"https://www.fsm.edu.tr/resimler/logo.png\" style=\"width:52px\" onerror=\"alert(1)\"><script>evil()</script><a href=\"javascript:steal()\">tıkla</a></td></tr></table></div>";
+            var sanitizedMailHtml = GoogleWorkspaceService.SanitizeIncomingMailHtml(mailHtmlSample);
+            Assert(
+                sanitizedMailHtml.Contains("https://www.fsm.edu.tr/resimler/logo.png", StringComparison.OrdinalIgnoreCase) &&
+                sanitizedMailHtml.Contains("<table", StringComparison.OrdinalIgnoreCase) &&
+                !sanitizedMailHtml.Contains("<script", StringComparison.OrdinalIgnoreCase) &&
+                !sanitizedMailHtml.Contains("onerror=", StringComparison.OrdinalIgnoreCase) &&
+                !sanitizedMailHtml.Contains("javascript:", StringComparison.OrdinalIgnoreCase) &&
+                !sanitizedMailHtml.Contains("Dış görsel güvenlik nedeniyle gizlendi", StringComparison.OrdinalIgnoreCase),
+                "TEST 21 — Mail HTML preserves external https:// images & tables while neutralizing script/on*/javascript:");
+
+            // =================================================================
+            // TEST 22: Forwarded Student Mail Display Name & Clean Preview Extraction
+            // =================================================================
+            var (fwdDisplay, fwdPreview) = GoogleWorkspaceService.ExtractForwardedDisplayInfo(
+                "Fwd: Diploma Teslimi Hakkında",
+                "---------- Forwarded message ---------\nGönderen: Örnek Öğrenci <ornek.ogrenci@stu.fsm.edu.tr>\nDate: 16 Ara 2026\nSubject: Diploma Teslimi\nTo: ogrenci@fsm.edu.tr\n\nMerhaba diplomamı teslim alabilir miyim?",
+                "Fatih Sultan Mehmet Vakıf Üniversitesi",
+                "ogrenci@fsm.edu.tr",
+                "ornek.ogrenci@stu.fsm.edu.tr");
+            Assert(
+                fwdDisplay.Contains("Örnek Öğrenci", StringComparison.OrdinalIgnoreCase) &&
+                !fwdDisplay.Contains("Fatih Sultan Mehmet", StringComparison.OrdinalIgnoreCase) &&
+                fwdPreview.Contains("diplomamı teslim", StringComparison.OrdinalIgnoreCase) &&
+                !fwdPreview.Contains("Forwarded message", StringComparison.OrdinalIgnoreCase),
+                $"TEST 22 — Forwarded display extraction PASS (sender='{fwdDisplay}', preview='{fwdPreview}')");
+
+            // =================================================================
+            // TEST 23: FSMVÜ Campus Address Mapping (Topkapı Default + All Campuses)
+            // =================================================================
+            var topkapiAddr = GoogleWorkspaceService.GetCampusAddress("Topkapı Yerleşkesi");
+            var halicAddr = GoogleWorkspaceService.GetCampusAddress("Haliç Yerleşkesi");
+            var defaultCampusAddr = GoogleWorkspaceService.GetCampusAddress("");
+            Assert(
+                topkapiAddr.Contains("Merkezefendi", StringComparison.OrdinalIgnoreCase) &&
+                defaultCampusAddr == topkapiAddr &&
+                halicAddr.Contains("Sütlüce", StringComparison.OrdinalIgnoreCase),
+                $"TEST 23 — FSMVÜ campus address mapping PASS (Topkapı='{topkapiAddr}')");
+
+            // =================================================================
+            // TEST 24: 10-Staff Clean-PC Embedded OAuth Binary Check (Zero .env.local dependency)
+            // =================================================================
+            Assert(
+                BuildConfig.HasOAuthCredentials &&
+                BuildConfig.OAuthClientId.EndsWith(".apps.googleusercontent.com", StringComparison.OrdinalIgnoreCase),
+                "TEST 24 — Compiled binary embeds Internal OAuth Client ID/Secret (zero .env.local needed on 9 other staff PCs)");
+
+            // =================================================================
+            // TEST 25: Campus NAT-IP Friendly Direct Release Asset Update URL & True /VERYSILENT /AUTOUPDATE Args
+            // =================================================================
+            var manifestUrls = UpdateService.BuildManifestCandidateUrls(BuildConfig.LockedGithubRepo, "1.0.0", 987654321L);
+            var silentArgs = UpdateService.SilentAutoUpdateInstallerArgs;
+            Assert(
+                manifestUrls.Length >= 2 &&
+                manifestUrls[0] == $"https://github.com/{BuildConfig.LockedGithubRepo}/releases/download/v1.0.0/latest.json?t=987654321" &&
+                !manifestUrls[0].Contains("api.github.com", StringComparison.OrdinalIgnoreCase) &&
+                silentArgs.Contains("/VERYSILENT", StringComparison.Ordinal) &&
+                silentArgs.Contains("/SUPPRESSMSGBOXES", StringComparison.Ordinal) &&
+                silentArgs.Contains("/NORESTART", StringComparison.Ordinal) &&
+                silentArgs.Contains("/CLOSEAPPLICATIONS", StringComparison.Ordinal) &&
+                silentArgs.Contains("/AUTOUPDATE", StringComparison.Ordinal),
+                "TEST 25 — NAT-friendly direct release asset URL priority & /VERYSILENT /AUTOUPDATE args verified");
+
+            // =================================================================
+            // TEST 26: 10-Staff HTTP 429 Jittered Backoff Schedule (1.5s -> 3s -> 6s)
+            // =================================================================
+            int b0 = AiChatService.ComputeJitteredBackoffMs(0);
+            int b1 = AiChatService.ComputeJitteredBackoffMs(1);
+            int b2 = AiChatService.ComputeJitteredBackoffMs(2);
+            Assert(
+                b0 >= 1300 && b0 <= 1900 &&
+                b1 >= 2600 && b1 <= 3800 &&
+                b2 >= 5200 && b2 <= 7600 &&
+                b0 < b1 && b1 < b2,
+                $"TEST 26 — 429 jittered backoff PASS ({b0}ms -> {b1}ms -> {b2}ms)");
+
+            // =================================================================
+            // TEST 27: Live Lock 403 Permission Warning Contract
+            // =================================================================
+            Assert(
+                GoogleWorkspaceService.LockPermissionWarningText.Contains("oturumu yenileyin", StringComparison.OrdinalIgnoreCase) &&
+                GoogleWorkspaceService.LockPermissionWarningText.Contains("kilit tablosu", StringComparison.OrdinalIgnoreCase),
+                "TEST 27 — Sheets 403 live-lock warning contract verified");
+
+            // =================================================================
+            // TEST 28: Prebuilt Data Editorial Cleanliness (Zero Entities, Zero Double Spaces, Zero ASCII Leaks)
+            // =================================================================
+            var entityRx = new System.Text.RegularExpressions.Regex(@"&(?:ouml|Ouml|uuml|Uuml|ccedil|Ccedil|nbsp|rsquo|lsquo|acirc|icirc|bull|#39);", System.Text.RegularExpressions.RegexOptions.Compiled);
+            var asciiLeakRx = new System.Text.RegularExpressions.Regex(@"\b(?:Yonetmelik\w*|Yonerge\w*|Ogrenci\w*|Mahmut GOK)\b", System.Text.RegularExpressions.RegexOptions.Compiled);
+            var inlineDoubleSpaceRx = new System.Text.RegularExpressions.Regex(@"(?<=\S) {2,}(?=\S)", System.Text.RegularExpressions.RegexOptions.Compiled);
+            bool seedAnnsClean = announcements.Cache.Items.All(a =>
+                !entityRx.IsMatch(a.Title ?? "") && !entityRx.IsMatch(a.Summary ?? "") &&
+                !inlineDoubleSpaceRx.IsMatch(a.Title ?? "") &&
+                !asciiLeakRx.IsMatch(a.Title ?? ""));
+            bool seedFaqsClean = kb.VerifiedFaqs.All(f =>
+                !entityRx.IsMatch(f.Question ?? "") && !entityRx.IsMatch(f.AnswerMarkdown ?? "") &&
+                !inlineDoubleSpaceRx.IsMatch(f.AnswerMarkdown ?? ""));
+            bool seedCalClean = kb.Calendar.Events.All(e =>
+                !entityRx.IsMatch(e.Title ?? "") && !asciiLeakRx.IsMatch(e.Title ?? ""));
+            Assert(
+                seedAnnsClean && seedFaqsClean && seedCalClean,
+                "TEST 28 — Prebuilt announcements, 30 Golden FAQs, and 90 calendar events editorial cleanliness PASS");
+
+            // =================================================================
+            // TEST 35: Institutional Unit Standardization (Zero legacy unit names) + 3-Class Sender Role
+            // =================================================================
+            var legacyUnitRx = new System.Text.RegularExpressions.Regex(
+                @"\u00D6\u0130DB|\u00F6idb|Daire\s+Ba\u015Fkanl\u0131",
+                System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+            var unitScanFiles = new List<string>
+            {
+                Path.Combine(baseDir, "wwwroot", "index.html"),
+                Path.Combine(baseDir, "wwwroot", "app.js"),
+                Path.Combine(baseDir, "wwwroot", "styles.css"),
+                Path.Combine(baseDir, "PrebuiltData", "verified_faq_cache.json"),
+                Path.Combine(baseDir, "PrebuiltData", "akademik_takvim_2026_2027.json")
+            };
+
+            // Also scan repo source/template files when running inside workspace tree
+            var repoProbe = new DirectoryInfo(baseDir);
+            for (int depth = 0; depth < 6 && repoProbe != null; depth++, repoProbe = repoProbe.Parent)
+            {
+                var aiCs = Path.Combine(repoProbe.FullName, "desktop_app", "Services", "AiChatService.cs");
+                if (File.Exists(aiCs))
+                {
+                    unitScanFiles.Add(aiCs);
+                    unitScanFiles.Add(Path.Combine(repoProbe.FullName, "02_Sistem_JSON_Sablonlari", "verified_faq_cache.json"));
+                    unitScanFiles.Add(Path.Combine(repoProbe.FullName, "02_Sistem_JSON_Sablonlari", "takvim_2026_2027.json"));
+                    unitScanFiles.Add(Path.Combine(repoProbe.FullName, "data", "akademik_takvim_2026_2027.json"));
+                    unitScanFiles.Add(Path.Combine(repoProbe.FullName, "backend-apps-script", "CalendarAlerts.gs"));
+                    break;
+                }
+            }
+
+            var unitViolations = new List<string>();
+            foreach (var fp in unitScanFiles.Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                var content = File.ReadAllText(fp, Encoding.UTF8);
+                if (legacyUnitRx.IsMatch(content))
+                    unitViolations.Add(Path.GetFileName(fp));
+            }
+
+            bool runtimeCalUnitClean = kb.Calendar.Events.All(e => !legacyUnitRx.IsMatch(e.Title ?? ""));
+            bool runtimeFaqUnitClean = kb.VerifiedFaqs.All(f => !legacyUnitRx.IsMatch(f.Question ?? "") && !legacyUnitRx.IsMatch(f.AnswerMarkdown ?? ""));
+            string normalizedLegacySample = KnowledgeBaseService.NormalizeInstitutionalTerminology("Üst yazı ile \u00D6\u0130DB\u2019ye gönderilmesi ve \u00D6\u0130DB \u0130\u015Flemi");
+            bool normWorks = normalizedLegacySample.Contains("Öğrenci İşleri Direktörlüğüne", StringComparison.Ordinal) &&
+                             normalizedLegacySample.Contains("Direktörlük İşlemi", StringComparison.Ordinal) &&
+                             !legacyUnitRx.IsMatch(normalizedLegacySample);
+            var ebysSample = AiChatService.BuildOfflineEbysTemplate("Azami süre 2547 sayılı Kanun m.44/c kapsamındadır.");
+            bool ebysUnitClean = ebysSample.Contains("ÖĞRENCİ İŞLERİ DİREKTÖRLÜĞÜNE", StringComparison.Ordinal) && !legacyUnitRx.IsMatch(ebysSample);
+
+            string roleStu = GoogleWorkspaceService.ClassifySenderRole("ornek.ogrenci@stu.fsm.edu.tr", "ornek.ogrenci@stu.fsm.edu.tr", "", "", "Merhaba", false);
+            string roleStaff = GoogleWorkspaceService.ClassifySenderRole("personel@fsm.edu.tr", "personel@fsm.edu.tr", "", "", "Merhaba", false);
+            string roleExt = GoogleWorkspaceService.ClassifySenderRole("destek@devbilisim.com.tr", "destek@devbilisim.com.tr", "", "", "Teklifimiz ektedir", false);
+            string roleFwdStu = GoogleWorkspaceService.ClassifySenderRole("aday.ogrenci@gmail.com", "ogrenci@fsm.edu.tr", "aday.ogrenci@gmail.com", "", "Merhaba öğrenci numaram 2340012345", false);
+            bool rolesOk = roleStu == "student" && roleStaff == "staff" && roleExt == "external" && roleFwdStu == "student";
+
+            Assert(
+                unitViolations.Count == 0 && runtimeCalUnitClean && runtimeFaqUnitClean && normWorks && ebysUnitClean && rolesOk,
+                $"TEST 35 — Institutional unit standardization (0 legacy hits across {unitScanFiles.Count(File.Exists)} files; violations=[{string.Join(",", unitViolations)}]) & 3-class sender roles ({roleStu}/{roleStaff}/{roleExt}) PASS");
         }
         catch (Exception ex)
         {

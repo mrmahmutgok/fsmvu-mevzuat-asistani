@@ -40,6 +40,12 @@ if (Test-Path $envLocalPath) {
 
 $oauthClientId = if (-not [string]::IsNullOrWhiteSpace($env:GOOGLE_OAUTH_CLIENT_ID)) { $env:GOOGLE_OAUTH_CLIENT_ID } elseif ($envMap.ContainsKey('GOOGLE_OAUTH_CLIENT_ID')) { $envMap['GOOGLE_OAUTH_CLIENT_ID'] } else { '' }
 $oauthClientSecret = if (-not [string]::IsNullOrWhiteSpace($env:GOOGLE_OAUTH_CLIENT_SECRET)) { $env:GOOGLE_OAUTH_CLIENT_SECRET } elseif ($envMap.ContainsKey('GOOGLE_OAUTH_CLIENT_SECRET')) { $envMap['GOOGLE_OAUTH_CLIENT_SECRET'] } else { '' }
+$appsScriptUrl = if (-not [string]::IsNullOrWhiteSpace($env:APPS_SCRIPT_WEBAPP_URL)) { $env:APPS_SCRIPT_WEBAPP_URL } elseif ($envMap.ContainsKey('APPS_SCRIPT_WEBAPP_URL')) { $envMap['APPS_SCRIPT_WEBAPP_URL'] } else { '' }
+
+if ([string]::IsNullOrWhiteSpace($oauthClientId) -or [string]::IsNullOrWhiteSpace($oauthClientSecret)) {
+    throw 'KRITIK DERLEME HATASI: GOOGLE_OAUTH_CLIENT_ID veya GOOGLE_OAUTH_CLIENT_SECRET bos! 10 personel temiz kurulumunda @fsm.edu.tr girisinin calismasi icin ortam degiskeni veya .env.local zorunludur.'
+}
+
 $buildTimestampUtc = [long]((Get-Date).ToUniversalTime().ToString('yyyyMMddHHmmss'))
 
 if (-not (Test-Path $GeneratedDir)) { New-Item -ItemType Directory -Path $GeneratedDir -Force | Out-Null }
@@ -65,7 +71,7 @@ public static partial class BuildConfig
     {
         clientId = "$(Escape-CsString $oauthClientId)";
         clientSecret = "$(Escape-CsString $oauthClientSecret)";
-        appsScriptUrl = "";
+        appsScriptUrl = "$(Escape-CsString $appsScriptUrl)";
         buildTimestampUtc = ${buildTimestampUtc}L;
     }
 }

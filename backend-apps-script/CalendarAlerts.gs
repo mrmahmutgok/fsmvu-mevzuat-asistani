@@ -1,5 +1,5 @@
 /**
- * 7/24 Automated ÖİDB Internal Operational Calendar Deadline Alerter (runs daily at 08:30 Europe/Istanbul).
+ * 7/24 Automated Öğrenci İşleri Direktörlüğü Internal Operational Calendar Deadline Alerter (runs daily at 08:30 Europe/Istanbul).
  * Creates Gmail reminder drafts (with ready-to-send EBYS cover letter text) 3 business days and 1 business day
  * before internal Student Affairs deadlines. NEVER sends emails automatically without human review.
  */
@@ -42,7 +42,7 @@ function checkCalendarDeadlinesDaily() {
     const alertKey = 'CAL_ALERT_' + ev.start_date + '_' + businessDaysLeft + '_' + sha256Hex(ev.title).substring(0, 8);
     if (props.getProperty(alertKey)) continue;
 
-    const subject = '[ÖİDB Hatırlatma - ' + businessDaysLeft + ' İş Günü Kaldı] ' + ev.title;
+    const subject = '[Öğrenci İşleri Direktörlüğü Hatırlatma - ' + businessDaysLeft + ' İş Günü Kaldı] ' + ev.title;
     const body = buildEbysReminderTemplate(ev, businessDaysLeft);
 
     // Save strictly as Gmail Draft for human verification (zero automatic external send)
@@ -76,7 +76,8 @@ function isInternalOperationalEvent(title) {
   const norm = normalizeTr(title);
   const internalKeywords = [
     'üst yazı',
-    'öidb',
+    'öğrenci işleri direktörlüğü',
+    '\u00f6idb',
     'öğrenci işlerine teslim',
     'imzalı sınav not',
     'sınav programlarının',
@@ -94,6 +95,10 @@ function isInternalOperationalEvent(title) {
 
 function buildEbysReminderTemplate(ev, businessDaysLeft) {
   return [
+    'T.C.',
+    'FATİH SULTAN MEHMET VAKIF ÜNİVERSİTESİ',
+    'ÖĞRENCİ İŞLERİ DİREKTÖRLÜĞÜNE',
+    '',
     'Sayın Dekanlık / Enstitü / Yüksekokul Müdürlükleri,',
     '',
     '2026-2027 Eğitim-Öğretim Yılı Akademik Takvimi uyarınca aşağıda belirtilen iç işlem süresine ' + businessDaysLeft + ' iş günü kalmıştır:',
@@ -105,7 +110,7 @@ function buildEbysReminderTemplate(ev, businessDaysLeft) {
     'Sürecin akademik takvimde ilan edilen tarihlere uygun olarak tamamlanması ve ilgili evrakın EBYS üzerinden Öğrenci İşleri Direktörlüğüne iletilmesi hususunda gereğini arz/rica ederiz.',
     '',
     '---',
-    'Not: Bu taslak FSMVÜ ÖİDB 7/24 Akademik Takvim Takip Botu tarafından otomatik hazırlanmıştır. Alıcı listesini ekleyip kontrol ettikten sonra gönderebilirsiniz.'
+    'Not: Bu taslak FSMVÜ Öğrenci İşleri Direktörlüğü 7/24 Akademik Takvim Takip Botu tarafından otomatik hazırlanmıştır. Alıcı listesini ekleyip kontrol ettikten sonra gönderebilirsiniz.'
   ].join('\n');
 }
 
@@ -152,7 +157,7 @@ function getFallbackInternalDeadlines() {
       period: 'Güz Yarıyılı',
       display_date: '28 Aralık 2026',
       start_date: '2026-12-28',
-      title: 'Bütünleme Sınav Programlarının Belirlenmesi ve İlan Edilmek Üzere Üst Yazı ile ÖİDB\'ye Gönderilmesi'
+      title: 'Bütünleme Sınav Programlarının Belirlenmesi ve İlan Edilmek Üzere Üst Yazı ile Öğrenci İşleri Direktörlüğüne Gönderilmesi'
     },
     {
       period: 'Güz Yarıyılı',
